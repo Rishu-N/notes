@@ -306,9 +306,9 @@ npx wrangler@4 deploy --dry-run         # validate wrangler.jsonc without deploy
 ---
 
 ## Spaces (several passphrases)
-- Tap the **cloud** to open a dropdown of your spaces. Tap one to switch, which is instant and never waits for the network, or tap **Add passphrase**.
+- Tap the **cloud** to open a dropdown, from top to bottom: **Sync settings…**, then your passphrases (each with a green ✓ when fully uploaded or a yellow ✕ when it has changes not uploaded yet; tap one to switch instantly), then **+ Add passphrase** (the only place to add one), then **Manage passphrases…** (rename, show or copy, open, delete from this device, sync all).
 - Each space has its own notes and edit history. **This device only** holds notes that aren't synced.
-- **Sync settings… shows the open space's passphrase**, with Show and Copy, so you can share it. Anyone with it can read and edit that space.
+- **Manage passphrases… shows each passphrase**, with Show and Copy, so you can share it. Anyone with it can read and edit that space. Sync settings only covers syncing: status, Sync now, Connect to Claude.
 - **Offline edits in any space are uploaded**, open or not, when the app starts, when the device comes back online, and right after you switch away.
 
 ## Claude connector
@@ -318,7 +318,7 @@ npx wrangler@4 deploy --dry-run         # validate wrangler.jsonc without deploy
   2. In Claude, go to **Settings → Connectors → Add custom connector** and paste the link.
 - **Tools:**
   - `list_spaces` lists your spaces.
-  - `read_notes` takes `space`, `section` and `query`, all optional. It returns numbered lines with points and bold/colour tags.
+  - `read_notes` returns **every space** by default, each under its own header. Optional `space`, `section` and `query` narrow it. Names come from the link, so after renaming a passphrase, copy the link again.
 - **The link carries the decryption keys** (derived from your passphrases) for every space on this device. The Worker decrypts in memory for each call and stores nothing. Anyone with the link can read those notes. To revoke it, move to a new passphrase.
 - **Why not paste the passphrase itself?** Deriving the key takes about 0.1–0.3 s of CPU, and Cloudflare's free plan allows 10 ms per request.
 - **Skill:** `mcp/skill/dump-notes/SKILL.md` adds `/dump-notes` to Claude Code. Copy it to `~/.claude/skills/dump-notes/`.

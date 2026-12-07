@@ -95,7 +95,8 @@ JS sections are marked `/* ================= Name ================= */`, in orde
 ## Claude connector (remote MCP)
 - `sync-worker/mcp.js` serves Streamable HTTP MCP (JSON responses, no sessions) at `/mcp/<link>`, or `/mcp` with `Authorization: Bearer <link>`.
 - **Link format:** `dmp1_<b64url(key32‖id32)>.<b64url(name)>`, joined by `~` for several spaces (at most 20). The open space comes first and is the default.
-- **Tools:** `list_spaces`, `read_notes {space?, section?, query?, include_formatting?}`. Both are read-only.
+- **Tools:** `list_spaces`, `read_notes {space?, section?, query?, include_formatting?}`. Both are read-only. `read_notes` without `space` returns all spaces.
+- **Sheet modes** (`sheetMode`): `settings` (sync only), `add` (the only add-passphrase flow), `manage`. The cloud opens the dropdown (`renderSpaceMenu`), and `spaceStatus()` drives its ✓/✕ icons.
 - **In the app:** cloud → Sync settings… → Connect to Claude (`mcpLink()`). The link includes every saved space on the same server.
 - **Testing:** with `wrangler dev`, POST JSON-RPC `initialize`, `tools/list`, `tools/call` to the link.
 - **Skill:** `mcp/skill/dump-notes/SKILL.md`, which is also installed at `~/.claude/skills/dump-notes`.

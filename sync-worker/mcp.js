@@ -123,13 +123,13 @@ const TOOLS = [{
 }, {
   name: 'read_notes',
   title: 'Read Dump notes',
-  description: 'Load the user\'s Dump notes: their one-page notes app with thoughts, shopping lists and to-dos (tick boxes). ' +
+  description: 'Load the user\'s Dump notes from ALL their spaces (one per passphrase) by default: thoughts, ideas, shopping lists and to-dos (tick boxes). ' +
     'Returns every line with its line number, point style (dot, open/ticked tick box, number) and bold/colour tags. ' +
     'Use it whenever the user mentions "my notes", "my dump", their lists or to-dos. Optional filters narrow the result. Read-only.',
   inputSchema: {
     type: 'object',
     properties: {
-      space: { type: 'string', description: 'Which space to read: its name (e.g. "Work") or 1-based number from list_spaces. Default: the first space.' },
+      space: { type: 'string', description: 'Only read this space: its name (e.g. "Work") or 1-based number from list_spaces. Default: ALL spaces.' },
       query: { type: 'string', description: 'Only return lines containing this text (case-insensitive).' },
       section: { type: 'string', description: 'Only return one section (sections are separated by line breaks): a 1-based number, or text that appears in it, e.g. "Shopping".' },
       include_formatting: { type: 'boolean', description: 'Include [bold, colour] tags. Default true.' },
@@ -166,11 +166,20 @@ async function rpc(msg, env, token) {
       }
       if (name !== 'read_notes') return err(-32602, 'Unknown tool: ' + name);
       const args = params.arguments || {};
-      const sp = pickSpace(token, args.space);
-      if (!sp) return ok({ content: [{ type: 'text', text: `No space called "${args.space}". Available: ${token.map(s => s.name).join(', ')}.` }], isError: true });
+      // Default: every space in the link. `space` narrows it to one.
+      let chosen = token;
+      if (args.space != null && String(args.space).trim() !== '') {
+        const sp = pickSpace(token, args.space);
+        if (!sp) return ok({ content: [{ type: 'text', text: `No space called "${args.space}". Available: ${token.map(s => s.name).join(', ')}.` }], isError: true });
+        chosen = [sp];
+      }
       try {
-        const notes = await loadNotes(env, sp);
-        return ok({ content: [{ type: 'text', text: render(notes, args, sp.name) }] });
+        const parts = await Promise.all(chosen.map(async sp => {
+          try { return render(await loadNotes(env, sp), args, sp.name); }
+          catch (e) { return `Dump notes · space "${sp.name}" · could not load: ${e.message || e}`; }
+        }));
+        const head = chosen.length > 1 ? `${chosen.length} spaces: ${chosen.map(s => s.name).join(', ')}. Each starts with its own header; line numbers are per space.\n\n` : '';
+        return ok({ content: [{ type: 'text', text: head + parts.join('\n\n════════════════════\n\n') }] });
       } catch (e) {
         return ok({ content: [{ type: 'text', text: 'Could not load Dump notes: ' + (e.message || e) }], isError: true });
       }
