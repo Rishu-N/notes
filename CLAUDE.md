@@ -25,7 +25,7 @@ Dump is a one-page "dump everything" notes app for iPhone and laptop: thoughts, 
 - **Notifications:** explicitly **off** for now. Live updates were requested instead.
 
 ## Hard invariants (don't break these)
-1. **Never send plaintext notes off the device.** Everything that goes to `/v1/*` is AES-GCM ciphertext. The key is derived from the passphrase (PBKDF2-SHA256, 310k iterations, salt `dump-sync-v1`) and never leaves the device. Changing the KDF, its parameters or its salt orphans every existing sync space.
+1. **Never send plaintext notes off the device.** Everything that goes to `/v1/*` is AES-GCM ciphertext. The one opt-in exception is the Claude connector (`/mcp/<link>`, `sync-worker/mcp.js`): the link carries the key, and the Worker decrypts in memory for that request only. It must never store or log keys or plaintext, and it stays read-only. The key is derived from the passphrase (PBKDF2-SHA256, 310k iterations, salt `dump-sync-v1`) and never leaves the device. Changing the KDF, its parameters or its salt orphans every existing sync space.
 2. **`web/sw.js` must never cache or intercept `/v1/*`.** Stale sync data breaks convergence.
 3. **Bump `VERSION` in `web/sw.js` on every change under `web/`.**
 4. **Keep `web/dump.html` byte-identical to `web/index.html`:** run `cp web/index.html web/dump.html`.
@@ -33,6 +33,8 @@ Dump is a one-page "dump everything" notes app for iPhone and laptop: thoughts, 
 6. **Durable Object migrations are append-only.** Never edit or remove the `v1` tag (`new_sqlite_classes: ["NoteBox"]`). Add `v2`, `v3`, … for changes.
 7. **Don't remove the KV binding `DUMP`** while old data may still need migrating. `NoteBox.read()` copies KV data in on first read.
 8. **Merging must never drop typed text.** If both devices edited a line differently, keep both. See `merge3`. Version numbers alone aren't trusted: `syncNow` also compares content, which is the self-heal.
+10. **Spaces:** each passphrase is a space. `dump.spaces.v1` lists them, with the full sync config plus `name` and `pass` (the passphrase is stored on the device so the user can see and copy it). The open space's notes live in `dump.note.v1`/`dump.history.v1`; the others wait in `dump.stash.<id>` (`'local'` = "This device only"). Switching must never wait on the network. `syncInactive` uploads stashed edits on startup, on `online` and right after switching away.
+11. **Don't derive keys from a passphrase on the Worker.** PBKDF2 at 310k iterations blows the free plan's 10 ms CPU limit. That's why the connector link carries the derived key, not the passphrase.
 9. **Rev semantics:** 0 means empty, and each accepted PUT increments by exactly 1. A stale `baseRev` gets 409 with the current `{rev, data}`.
 
 ## Where things are in `web/index.html`
@@ -89,3 +91,11 @@ JS sections are marked `/* ================= Name ================= */`, in orde
 - **iOS keyboard:** buttons use `mousedown` `preventDefault` so taps don't steal focus and close the keyboard. Fixed bars follow `visualViewport` for the keyboard height.
 - **Disk space:** the original Mac's disk was nearly full, so Node and `npx` downloads failed intermittently. Check `df -h` if installs fail.
 - **Pushing:** don't push to GitHub from an agent shell without credentials. The user pushes over SSH from their own terminal.
+
+## Claude connector (remote MCP)
+- `sync-worker/mcp.js` serves Streamable HTTP MCP (JSON responses, no sessions) at `/mcp/<link>`, or `/mcp` with `Authorization: Bearer <link>`.
+- **Link format:** `dmp1_<b64url(key32‖id32)>.<b64url(name)>`, joined by `~` for several spaces (at most 20). The open space comes first and is the default.
+- **Tools:** `list_spaces`, `read_notes {space?, section?, query?, include_formatting?}`. Both are read-only.
+- **In the app:** cloud → Sync settings… → Connect to Claude (`mcpLink()`). The link includes every saved space on the same server.
+- **Testing:** with `wrangler dev`, POST JSON-RPC `initialize`, `tools/list`, `tools/call` to the link.
+- **Skill:** `mcp/skill/dump-notes/SKILL.md`, which is also installed at `~/.claude/skills/dump-notes`.

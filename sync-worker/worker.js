@@ -15,9 +15,11 @@
 //   GET  /v1/note     -> { rev, data, updated } or 404            header: X-Dump-Id
 //   PUT  /v1/note     -> body { baseRev, data } -> { rev, updated }
 //                        409 { rev, data } if baseRev is not the latest (the app then merges and retries)
+//   POST /mcp/<token> -> Claude connector (remote MCP, read-only), see mcp.js
 //   Anything else is the app itself (static assets), when deployed with the repo's wrangler.jsonc.
 
 import { DurableObject } from 'cloudflare:workers';
+import { handleMcp } from './mcp.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -106,6 +108,9 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
 
     const url = new URL(request.url);
+    // Claude connector (remote MCP): see mcp.js.
+    const mcp = await handleMcp(request, env, url);
+    if (mcp) return mcp;
     if (url.pathname === '/v1/health') return json({ ok: true, app: 'dump-sync', v: 3, live: !!env.NOTES });
 
     // Live updates: the sync-space id rides in the WebSocket subprotocol list (browsers can't set

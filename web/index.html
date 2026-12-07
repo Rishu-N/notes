@@ -359,6 +359,40 @@ details.help code { font-size: 12px; background: var(--tile); padding: 1px 5px; 
 .kbd-list { font-size: 13px; line-height: 1.8; color: var(--muted); padding: 0 4px 10px; }
 .kbd-list kbd { font: 600 11px ui-monospace, Menlo, monospace; background: var(--tile); padding: 2px 6px; border-radius: 6px; color: var(--fg); }
 
+.spaces { margin-bottom: 14px; border-radius: 16px; background: var(--tile); padding: 6px; }
+.spaces-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 8px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.spaces-head button { color: var(--accent); font-size: 14px; font-weight: 600; text-transform: none; letter-spacing: 0; }
+.space { display: flex; align-items: center; gap: 6px; border-radius: 12px; }
+.space.on { background: var(--accent-soft); }
+.space-main { flex: 1; min-width: 0; text-align: left; padding: 9px 10px; }
+.space-main b { display: block; font-size: 15px; }
+.space-main small { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.space-tick { color: var(--accent); font-weight: 800; padding: 0 12px; }
+.space-x { width: 34px; height: 34px; border-radius: 17px; color: var(--muted); font-size: 20px; }
+.passrow { margin-bottom: 12px; }
+.passrow > span { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 4px 6px; }
+.passline { display: flex; gap: 6px; margin-bottom: 6px; }
+.passline input { flex: 1; min-width: 0; height: 44px; border-radius: 14px; border: 0; outline: 0; padding: 0 12px; font: 16px -apple-system, system-ui; background: var(--tile); color: var(--fg); }
+.passline button { height: 44px; padding: 0 14px; border-radius: 22px; background: var(--tile); font-weight: 600; font-size: 14px; }
+.passline button.primary { background: var(--accent); color: #fff; }
+
+#spacemenu {
+  position: fixed; z-index: 40; width: 270px; border-radius: 22px; padding: 6px;
+  right: var(--side); top: calc(env(safe-area-inset-top, 0px) + 58px + var(--vvtop));
+  transform-origin: 90% 0; opacity: 0; transform: scale(.7) translateY(-10px); pointer-events: none;
+  transition: opacity .18s, transform .3s cubic-bezier(.3,1.35,.5,1);
+}
+body.sm-open #spacemenu { opacity: 1; transform: none; pointer-events: auto; }
+#spacemenu.glass { background: var(--glass-strong); -webkit-backdrop-filter: blur(40px) saturate(190%); backdrop-filter: blur(40px) saturate(190%); }
+.sm-item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 14px; }
+.sm-item:hover { background: var(--tile); }
+.sm-item .sm-txt { flex: 1; min-width: 0; }
+.sm-item b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sm-item small { display: block; font-size: 12px; color: var(--muted); }
+.sm-item .sm-tick { color: var(--accent); font-weight: 800; width: 16px; }
+.sm-item.add { color: var(--accent); font-weight: 600; }
+.sm-sep { height: 1px; background: var(--glass-line); margin: 4px 8px; }
+
 /* ---------- Laptop / tablet ---------- */
 @media (min-width: 700px) {
   :root { --side: max(20px, calc(50vw - 390px)); }
@@ -464,6 +498,8 @@ details.help code { font-size: 12px; background: var(--tile); padding: 1px 5px; 
   </div>
 </div>
 <input id="importfile" type="file" accept="application/json,.json" hidden>
+
+<div id="spacemenu" class="glass" role="menu"></div>
 
 <div id="syncdlg" class="scrim">
   <div class="sheet glass">
@@ -1460,7 +1496,92 @@ let SY = read(SKEY);                 // { url, id, key, rev, base, last, err }
 let syncKey = null, syncing = false, syncAgain = false, syncT = null, pending = null;
 S.syncState = SY ? 'busy' : 'off';
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const saveSY = () => { if (SY) write(SKEY, SY); };
+const saveSY = () => { if (SY) { write(SKEY, SY); upsertSpace(SY); } };
+
+/* ---------- Sync spaces: several passphrases on one device, switch between them ---------- */
+// dump.spaces.v1 = [full sync config + { name, pass }] for every space this device has joined.
+// Each space keeps its own notes + history; the inactive ones wait in dump.stash.<id>.
+// 'local' is the pseudo-space "This device only" (notes that aren't synced).
+const SPKEY = 'dump.spaces.v1';
+const spaces = () => read(SPKEY) || [];
+function upsertSpace(cfg) {
+  const list = spaces();
+  const i = list.findIndex(x => x.id === cfg.id);
+  const prev = i >= 0 ? list[i] : {};
+  const entry = Object.assign({}, prev, cfg, { name: cfg.name || prev.name || defaultSpaceName(list) });
+  if (i >= 0) list[i] = entry; else list.push(entry);
+  write(SPKEY, list);
+}
+function defaultSpaceName(list) { return list.length ? 'Notes ' + (list.length + 1) : 'My notes'; }
+const currentSpaceId = () => SY ? SY.id : 'local';
+function stashCurrent() {
+  flush();
+  write('dump.stash.' + currentSpaceId(), { lines: S.lines, history: S.history });
+}
+function loadStash(id) {
+  const st = read('dump.stash.' + id);
+  try { localStorage.removeItem('dump.stash.' + id); } catch {}
+  S.lines = st && Array.isArray(st.lines) && st.lines.length ? st.lines : [L('')];
+  S.history = st && Array.isArray(st.history) ? st.history : [];
+  write(KEY, { lines: S.lines, modified: Date.now() });
+  write(HKEY, S.history);
+  if (S.selMode) exitSelection(false);
+  render();
+  for (const row of rows.values()) row._needsFit = true;
+  fitAll();
+}
+async function switchSpace(targetId) {
+  if (targetId === currentSpaceId()) return;
+  const prevId = currentSpaceId();
+  stashCurrent();
+  liveDisconnect();
+  syncKey = null; pending = null;
+  if (targetId === 'local') { SY = null; try { localStorage.removeItem(SKEY); } catch {} }
+  else {
+    const target = spaces().find(x => x.id === targetId);
+    if (!target) return;
+    SY = clone(target); write(SKEY, SY);
+  }
+  loadStash(targetId);
+  if (!S.history.length) commitHistory('Opened ' + (SY ? SY.name : 'this device only'));
+  if (SY) { setSync('busy'); syncNow(); liveConnect(); } else setSync('off');
+  toast('Switched to ' + (SY ? SY.name : 'This device only'));
+  if (prevId !== 'local') syncInactive(prevId);       // upload its last edits in the background
+}
+
+/** Upload offline edits of a space that isn't open (its notes wait in dump.stash.<id>). */
+const inactiveBusy = new Set();
+async function syncInactive(id) {
+  if (inactiveBusy.has(id) || id === currentSpaceId() || !navigator.onLine || !cryptoOK()) return;
+  const entry = spaces().find(x => x.id === id);
+  const st = read('dump.stash.' + id);
+  if (!entry || !entry.key || !st || !Array.isArray(st.lines) || same(st.lines, entry.base || [])) return;   // nothing new
+  inactiveBusy.add(id);
+  try {
+    const key = await crypto.subtle.importKey('raw', unb64(entry.key), 'AES-GCM', false, ['encrypt', 'decrypt']);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const g = await api('GET', null, entry);
+      let remote = null, rev = 0;
+      if (g.status === 200) { remote = (await unsealWith(key, g.data.data)).lines; rev = g.data.rev; }
+      else if (g.status !== 404) throw new Error('Server error ' + g.status);
+      const lines = remote ? merge3(entry.base || [], st.lines, remote) : st.lines;
+      const p = await api('PUT', { baseRev: rev, data: await sealWith(key, { lines, modified: Date.now() }) }, entry);
+      if (p.status === 200) {
+        Object.assign(entry, { rev: p.data.rev, base: clone(lines), last: Date.now(), err: null });
+        upsertSpace(entry);
+        if (currentSpaceId() !== id) write('dump.stash.' + id, { lines, history: st.history || [] });
+        break;
+      }
+      if (p.status !== 409) throw new Error('Server error ' + p.status);
+    }
+  } catch {} finally { inactiveBusy.delete(id); }
+}
+const syncAllInactive = () => spaces().forEach(sp => syncInactive(sp.id));
+function forgetSpace(id) {
+  write(SPKEY, spaces().filter(x => x.id !== id));
+  try { localStorage.removeItem('dump.stash.' + id); } catch {}
+}
+let addingSpace = false;   // the sheet is showing the "join another space" form
 
 function b64(bytes) {
   bytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -1481,6 +1602,16 @@ async function deriveSecrets(pass) {
 async function aesKey() {
   if (!syncKey) syncKey = await crypto.subtle.importKey('raw', unb64(SY.key), 'AES-GCM', false, ['encrypt', 'decrypt']);
   return syncKey;
+}
+async function sealWith(key, obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(obj)));
+  return 'v1.' + b64(iv) + '.' + b64(ct);
+}
+async function unsealWith(key, str) {
+  const [v, iv, ct] = String(str).split('.');
+  if (v !== 'v1') throw new Error('Unknown data format');
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, key, unb64(ct))));
 }
 async function seal(obj) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -1693,7 +1824,7 @@ function isPristine() {
   return !mine || mine === fresh;
 }
 
-async function connectSync(url, pass) {
+async function connectSync(url, pass, name) {
   url = url.trim().replace(/\/+$/, '');
   if (!/^https:\/\//i.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)/i.test(url)) throw new Error('The sync address should start with https://');
   if (pass.length < 8) throw new Error('Use a passphrase of at least 8 characters (4 random words is great)');
@@ -1701,7 +1832,10 @@ async function connectSync(url, pass) {
   const health = await probeSync(url);
   if (!health) throw new Error('No Dump sync server at that address. Check the URL.');
   const secrets = await deriveSecrets(pass);
-  const cfg = { url, id: secrets.id, key: secrets.key, rev: 0, base: null, last: 0, err: null, live: !!health.live };
+  if (SY && SY.id === secrets.id) throw new Error('You’re already in that space.');
+  const known = spaces().find(x => x.id === secrets.id);
+  const cfg = { url, id: secrets.id, key: secrets.key, rev: 0, base: null, last: 0, err: null, live: !!health.live,
+    pass, name: (name || '').trim() || (known && known.name) || defaultSpaceName(spaces()) };
   const prev = SY, prevKey = syncKey;
   SY = cfg; syncKey = null;
   let g;
@@ -1743,12 +1877,51 @@ function resolvePending(mode) {
 
 function disconnectSync() {
   liveDisconnect();
+  if (SY) forgetSpace(SY.id);
   SY = null; syncKey = null; pending = null;
   try { localStorage.removeItem(SKEY); } catch {}
   setSync('off');
 }
 
 /* ---------- Sync sheet ---------- */
+// Claude connector link: the AES key + sync-space id (both derived from the passphrase), for the
+// Worker's /mcp endpoint. Shown only on request; see sync-worker/mcp.js.
+const b64url = bytes => b64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function spaceToken(sp) {
+  const bytes = new Uint8Array(64);
+  bytes.set(unb64(sp.key), 0);
+  bytes.set(sp.id.match(/../g).map(h => parseInt(h, 16)), 32);
+  return 'dmp1_' + b64url(bytes) + '.' + b64url(new TextEncoder().encode(sp.name || 'Notes'));
+}
+// One link for every space on this server; the open space comes first (Claude's default).
+function mcpLink() {
+  if (!SY || !SY.key || !SY.id) return '';
+  const list = [SY].concat(spaces().filter(x => x.id !== SY.id && x.url === SY.url && x.key));
+  return SY.url + '/mcp/' + list.map(spaceToken).join('~');
+}
+function spacesHTML() {
+  const list = spaces();
+  const cur = currentSpaceId();
+  const hasLocal = cur === 'local' || !!read('dump.stash.local');
+  if (!list.length && !SY) return '';
+  let h = '<div class="spaces"><div class="spaces-head"><span>Spaces</span><button id="spadd">+ Add</button></div>';
+  for (const sp of list) {
+    const on = sp.id === cur;
+    h += `<div class="space${on ? ' on' : ''}"><button class="space-main" data-sp="${sp.id}"><b>${esc(sp.name || 'Notes')}</b>` +
+      `<small>${on ? 'Open now' : 'Tap to switch'} · ${esc(sp.url.replace(/^https?:\/\//, ''))}</small></button>` +
+      (on ? '<span class="space-tick">✓</span>' : `<button class="space-x" data-forget="${sp.id}" aria-label="Forget ${esc(sp.name || '')} on this device">×</button>`) + '</div>';
+  }
+  if (hasLocal) h += `<div class="space${cur === 'local' ? ' on' : ''}"><button class="space-main" data-sp="local"><b>This device only</b><small>${cur === 'local' ? 'Open now · not synced' : 'Notes that aren’t synced'}</small></button>${cur === 'local' ? '<span class="space-tick">✓</span>' : ''}</div>`;
+  return h + '</div>';
+}
+function passHTML() {
+  if (!SY) return '';
+  if (!SY.pass) return '<div class="passrow"><span>Passphrase</span><p class="note">Not saved on this device yet. Type it once to show and copy it here.</p>' +
+    '<div class="field"><input id="psave" type="password" autocomplete="off" placeholder="Your passphrase for this space"></div><div class="sbtns"><button id="psavebtn">Save passphrase</button></div></div>';
+  return '<div class="passrow"><span>Passphrase for this space</span><div class="passline">' +
+    `<input id="pshow" type="password" readonly value="${esc(SY.pass)}"><button id="peye">Show</button><button class="primary" id="pcopy">Copy</button></div>` +
+    '<p class="note">Anyone you give this to can open these notes on their own device, and read and edit them.</p></div>';
+}
 function renderSyncSheet(msg) {
   const st = syncLabel();
   let h = `<div class="sstatus" data-state="${S.syncState}"><span class="dot"></span><span><b>${esc(st.title)}</b><small>${esc(st.sub)}</small></span></div>`;
@@ -1757,17 +1930,26 @@ function renderSyncSheet(msg) {
       '<div class="sbtns"><button class="primary" id="pmerge">Merge both</button><button id="pcloud">Use synced notes</button></div>' +
       '<div class="sbtns"><button id="pcancel">Cancel</button></div>' +
       '<p class="note">“Use synced notes” replaces what’s on this device, but the current version stays in Edit History.</p>';
-  } else if (SY) {
-    h += `<p class="note">Server: ${esc(SY.url.replace(/^https?:\/\//, ''))}</p>` +
+  } else if (SY && !addingSpace) {
+    h += spacesHTML() + passHTML() +
+      `<p class="note">Server: ${esc(SY.url.replace(/^https?:\/\//, ''))}</p>` +
       '<div class="sbtns"><button class="primary" id="snow">Sync now</button><button class="danger" id="soff">Turn off</button></div>' +
-      '<p class="note">To add another phone or laptop, open Dump there, tap the cloud and enter the same server address and passphrase. Turning sync off keeps your notes on this device.</p>';
+      '<p class="note">To add another phone or laptop, open Dump there, tap the cloud and type the same passphrase. “Turn off” stops syncing this space here; its notes stay on this device.</p>' +
+      '<details class="help" id="claudebox"><summary>Connect to Claude</summary>' +
+      '<p class="note" style="color:var(--fg);font-size:13px">Add this link to Claude as a custom connector (claude.ai → Settings → Connectors → Add custom connector). It includes every passphrase saved on this device, so you can ask “what’s on my Work list?”. Add a new passphrase? Copy the link again and update the connector.</p>' +
+      `<div class="field"><input id="mcpurl" type="text" readonly value="${esc(mcpLink())}"></div>` +
+      '<div class="sbtns"><button class="primary" id="mcpcopy">Copy connector link</button></div>' +
+      '<p class="note">This link can read your notes, so keep it private. When Claude uses it, the server unlocks your notes just for that request and stores nothing. To cancel the link, turn sync off and back on with a new passphrase.</p></details>';
   } else {
+    if (!SY && !addingSpace) h += spacesHTML();
+    if (addingSpace) h += '<p class="note" style="font-size:14px;color:var(--fg)">Join or create another space. Each space is its own set of notes; switch between them any time. A new passphrase starts an empty space.</p>';
     const urlField = '<label class="field"><span>Sync server address</span><input id="surl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://dump-sync.yourname.workers.dev"' +
       (builtInSync ? ` value="${esc(ownOrigin())}"` : '') + '></label>';
     h += (msg ? `<p class="note" style="color:var(--danger);font-size:13px">${esc(msg)}</p>` : '') +
       (builtInSync ? '<p class="note" style="font-size:14px;color:var(--fg)">Type the same passphrase on every phone and laptop, and they’ll all show the same notes.</p>' : urlField) +
+      (addingSpace ? '<label class="field"><span>Name (just for you)</span><input id="sname" type="text" autocomplete="off" placeholder="e.g. Work, Shopping, Family"></label>' : '') +
       '<label class="field"><span>Passphrase (same on every device)</span><input id="spass" type="password" autocomplete="new-password" placeholder="e.g. four random words you’ll remember"></label>' +
-      '<div class="sbtns"><button class="primary" id="sgo">Turn on sync</button></div>' +
+      '<div class="sbtns"><button class="primary" id="sgo">' + (addingSpace ? 'Join space' : 'Turn on sync') + '</button>' + (addingSpace ? '<button id="saddcancel">Cancel</button>' : '') + '</div>' +
       '<p class="note">Your notes are encrypted on this device with your passphrase before they leave it. The server only stores scrambled data. If you forget the passphrase, synced copies can’t be unlocked, but each device still has its own notes.</p>' +
       (builtInSync ? '<details class="help"><summary>Use a different sync server</summary>' + urlField + '</details>' : '') +
       '<details class="help"><summary>How do I get a sync server? (free, ~5 min)</summary><ol>' +
@@ -1791,25 +1973,86 @@ function openSync() {
   renderSyncSheet();
   if (SY && navigator.onLine) syncNow();
 }
-const closeSync = () => $('#syncdlg').classList.remove('show');
-$('#syncbtn').addEventListener('click', openSync);
+const closeSync = () => { addingSpace = false; $('#syncdlg').classList.remove('show'); };
+function renderSpaceMenu() {
+  const cur = currentSpaceId();
+  let h = '';
+  for (const sp of spaces()) {
+    h += `<button class="sm-item" data-sp="${sp.id}"><span class="sm-tick">${sp.id === cur ? '✓' : ''}</span><span class="sm-txt"><b>${esc(sp.name || 'Notes')}</b>` +
+      `<small>${sp.id === cur ? syncLabel().title : 'Tap to switch'}</small></span></button>`;
+  }
+  if (cur === 'local' || read('dump.stash.local'))
+    h += `<button class="sm-item" data-sp="local"><span class="sm-tick">${cur === 'local' ? '✓' : ''}</span><span class="sm-txt"><b>This device only</b><small>Not synced</small></span></button>`;
+  if (h) h += '<div class="sm-sep"></div>';
+  h += '<button class="sm-item add" id="sm-add"><span class="sm-tick">+</span><span class="sm-txt">Add passphrase</span></button>' +
+    '<button class="sm-item" id="sm-settings"><span class="sm-tick"></span><span class="sm-txt">Sync settings…</span></button>';
+  $('#spacemenu').innerHTML = h;
+}
+const closeSpaceMenu = () => document.body.classList.remove('sm-open');
+$('#syncbtn').addEventListener('click', () => {
+  if (document.body.classList.contains('sm-open')) return closeSpaceMenu();
+  blurAll(); renderSpaceMenu(); document.body.classList.add('sm-open');
+});
+$('#spacemenu').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  closeSpaceMenu();
+  if (b.id === 'sm-add') { addingSpace = !!(SY || spaces().length); openSync(); return; }
+  if (b.id === 'sm-settings') { openSync(); return; }
+  if (b.dataset.sp && b.dataset.sp !== currentSpaceId()) await switchSpace(b.dataset.sp);
+});
+document.addEventListener('click', e => {
+  if (document.body.classList.contains('sm-open') && !e.target.closest('#spacemenu, #syncbtn')) closeSpaceMenu();
+}, true);
+$('#spacemenu').addEventListener('mousedown', e => e.preventDefault());
 $('#syncdone').addEventListener('click', closeSync);
 $('#syncdlg').addEventListener('click', e => { if (e.target.id === 'syncdlg') closeSync(); });
 $('#syncbody').addEventListener('click', async e => {
   const id = e.target.id;
   if (id === 'snow') syncNow();
+  if (id === 'mcpcopy') copyText(mcpLink());
+  if (id === 'pcopy' && SY && SY.pass) copyText(SY.pass);
+  if (id === 'peye') { const f = $('#pshow'); const show = f.type === 'password'; f.type = show ? 'text' : 'password'; e.target.textContent = show ? 'Hide' : 'Show'; }
+  if (id === 'psavebtn') {
+    const v = $('#psave').value;
+    const s2 = v ? await deriveSecrets(v) : null;
+    if (s2 && SY && s2.id === SY.id) { SY.pass = v; saveSY(); renderSyncSheet(); toast('Passphrase saved'); }
+    else toast('That isn’t this space’s passphrase');
+  }
+  if (id === 'spadd') { addingSpace = true; renderSyncSheet(); }
+  if (id === 'saddcancel') { addingSpace = false; renderSyncSheet(); }
+  const spBtn = e.target.closest && e.target.closest('[data-sp]');
+  if (spBtn && spBtn.dataset.sp !== currentSpaceId()) { await switchSpace(spBtn.dataset.sp); renderSyncSheet(); }
+  const fBtn = e.target.closest && e.target.closest('[data-forget]');
+  if (fBtn) { forgetSpace(fBtn.dataset.forget); renderSyncSheet(); toast('Removed from this device'); }
   if (id === 'soff') { disconnectSync(); toast('Sync turned off'); }
   if (id === 'pmerge' || id === 'pcloud') { resolvePending(id === 'pmerge' ? 'merge' : 'cloud'); renderSyncSheet(); }
   if (id === 'pcancel') { pending = null; renderSyncSheet(); }
   if (id === 'sgo') {
     const typed = ($('#surl') && $('#surl').value.trim()) || '';
     const btn = e.target, url = typed || (builtInSync ? ownOrigin() : ''), pass = $('#spass').value;
+    const name = $('#sname') ? $('#sname').value : '';
     btn.disabled = true; btn.textContent = 'Connecting…';
+    const joining = addingSpace;
+    const prevId = currentSpaceId(), prevSY = SY;
     try {
-      const r = await connectSync(url, pass);
+      if (joining) {
+        // Check the passphrase isn't this space, then park this space's notes and open an empty page.
+        if (SY && (await deriveSecrets(pass)).id === SY.id) throw new Error('You’re already in that space.');
+        if (SY && navigator.onLine) { try { await syncNow(); } catch {} }
+        stashCurrent(); liveDisconnect();
+        SY = null; syncKey = null;
+        S.lines = [L('')]; S.history = []; render(); fitAll();
+      }
+      const r = await connectSync(url, pass, name);
+      addingSpace = false;
       renderSyncSheet();
-      if (r === 'connected') toast('Sync is on');
+      if (r === 'connected') toast(joining ? 'Joined ' + (SY ? SY.name : 'space') : 'Sync is on');
     } catch (err) {
+      if (joining) {                       // put the previous space back
+        SY = prevSY; syncKey = null; if (SY) write(SKEY, SY);
+        loadStash(prevId);
+        if (SY) { syncNow(); liveConnect(); }
+      }
       renderSyncSheet(err.message || String(err));
       if ($('#surl') && typed) $('#surl').value = typed;
     }
@@ -1817,7 +2060,7 @@ $('#syncbody').addEventListener('click', async e => {
 });
 $('#syncbody').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'spass') $('#sgo').click(); });
 
-window.addEventListener('online', () => { syncNow(); wsRetry = 0; liveConnect(); });
+window.addEventListener('online', () => { syncNow(); wsRetry = 0; liveConnect(); syncAllInactive(); });
 window.addEventListener('offline', () => { if (SY) setSync('offline'); });
 document.addEventListener('visibilitychange', () => {
   if (!SY) return;
@@ -1838,6 +2081,7 @@ document.addEventListener('keydown', e => {
   const inOther = !inText && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
   if (inOther) return;
   if (e.key === 'Escape') {
+    if (document.body.classList.contains('sm-open')) return closeSpaceMenu();
     if ($('#syncdlg').classList.contains('show')) return closeSync();
     if ($('#hist').classList.contains('show')) return closeHistory();
     if (S.pmOpen) { S.pmOpen = false; return renderChrome(); }
@@ -1906,6 +2150,8 @@ fitAll();
 layoutVV();
 if (!S.history.length) commitHistory('Created');
 if (!saved) saveNow();
+if (SY) upsertSpace(SY);   // devices set up before spaces existed join the list
+setTimeout(syncAllInactive, 3000);
 if (SY) {
   setSync(navigator.onLine ? 'busy' : 'offline');
   syncNow();

@@ -302,3 +302,23 @@ npx wrangler@4 deploy --dry-run         # validate wrangler.jsonc without deploy
 - Sync for the native iOS app (it could reuse the same protocol).
 - Per-character formatting.
 - Multiple notes/pages, if ever needed. The app is intentionally one page.
+
+---
+
+## Spaces (several passphrases)
+- Tap the **cloud** to open a dropdown of your spaces. Tap one to switch, which is instant and never waits for the network, or tap **Add passphrase**.
+- Each space has its own notes and edit history. **This device only** holds notes that aren't synced.
+- **Sync settings… shows the open space's passphrase**, with Show and Copy, so you can share it. Anyone with it can read and edit that space.
+- **Offline edits in any space are uploaded**, open or not, when the app starts, when the device comes back online, and right after you switch away.
+
+## Claude connector
+- A read-only remote MCP server, served by the same Worker at `/mcp/<link>` (`sync-worker/mcp.js`).
+- **To add it to Claude:**
+  1. In Dump, open cloud → **Sync settings…** → **Connect to Claude** → **Copy connector link**.
+  2. In Claude, go to **Settings → Connectors → Add custom connector** and paste the link.
+- **Tools:**
+  - `list_spaces` lists your spaces.
+  - `read_notes` takes `space`, `section` and `query`, all optional. It returns numbered lines with points and bold/colour tags.
+- **The link carries the decryption keys** (derived from your passphrases) for every space on this device. The Worker decrypts in memory for each call and stores nothing. Anyone with the link can read those notes. To revoke it, move to a new passphrase.
+- **Why not paste the passphrase itself?** Deriving the key takes about 0.1–0.3 s of CPU, and Cloudflare's free plan allows 10 ms per request.
+- **Skill:** `mcp/skill/dump-notes/SKILL.md` adds `/dump-notes` to Claude Code. Copy it to `~/.claude/skills/dump-notes/`.
