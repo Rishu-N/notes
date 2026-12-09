@@ -912,7 +912,56 @@ function render() { renderLines(); renderChrome(); }
 
 /* ================= Saving + history ================= */
 let saveT = null, histT = null;
+/* ---------- Undo / redo (whole page: typing, new lines, deletes, formatting) ---------- */
+// Snapshots of all lines. Typing in one line is grouped until a 1.2 s pause or a move to another
+// line; structural changes (Return, delete, tick, colour…) are one step each. Changes that arrive
+// from another device clear the history, so undo can never wipe out someone else's edit.
+const UNDO = [], REDO = [];
+let lastSnap = null, lastEditAt = 0, lastEditId = null, undoing = false;
+function caretInfo() {
+  const a = document.activeElement;
+  return a && a.classList && a.classList.contains('tx') ? { id: a.parentNode.dataset.id, off: a.selectionStart } : null;
+}
+const snapState = () => ({ lines: clone(S.lines), caret: caretInfo() });
+function noteUndo(structural) {
+  if (undoing) return;
+  const now = Date.now(), id = S.focusedId;
+  const newStep = structural || now - lastEditAt > 1200 || id !== lastEditId;
+  if (newStep && lastSnap && !same(lastSnap.lines, S.lines)) {
+    UNDO.push(lastSnap);
+    if (UNDO.length > 300) UNDO.shift();
+    REDO.length = 0;
+  }
+  lastEditAt = structural ? 0 : now; lastEditId = structural ? null : id;
+  lastSnap = snapState();
+}
+function undoReset() { UNDO.length = 0; REDO.length = 0; lastSnap = snapState(); lastEditAt = 0; lastEditId = null; }
+function applySnap(snap, label) {
+  undoing = true;
+  if (S.selMode) exitSelection(false);
+  S.lines = clone(snap.lines);
+  for (const row of rows.values()) row._needsFit = true;
+  changed(true);
+  fitAll();
+  lastSnap = snapState(); lastEditAt = 0; lastEditId = null;
+  undoing = false;
+  const c = snap.caret && line(snap.caret.id) ? snap.caret : null;
+  if (c) focusLine(c.id, c.off);
+  toast(label);
+}
+function undo() {
+  if (!UNDO.length) { toast('Nothing to undo'); return; }
+  REDO.push(snapState());
+  applySnap(UNDO.pop(), 'Undone');
+}
+function redo() {
+  if (!REDO.length) { toast('Nothing to redo'); return; }
+  UNDO.push(snapState());
+  applySnap(REDO.pop(), 'Redone');
+}
+
 function changed(structural) {
+  noteUndo(structural);
   render();
   clearTimeout(saveT);
   saveT = setTimeout(saveNow, 300);
@@ -954,7 +1003,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) flush
 window.addEventListener('pagehide', flush);
 window.addEventListener('storage', e => {
   if (e.key === KEY && e.newValue) {
-    try { S.lines = JSON.parse(e.newValue).lines; S.history = read(HKEY) || S.history; render(); fitAll(); } catch {}
+    try { S.lines = JSON.parse(e.newValue).lines; S.history = read(HKEY) || S.history; render(); fitAll(); undoReset(); } catch {}
   }
 });
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -1035,6 +1084,12 @@ box.addEventListener('input', e => {
   l.text = ta.value;
   fit(ta);
   changed(false);
+});
+box.addEventListener('beforeinput', e => {
+  if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
+    e.preventDefault();
+    e.inputType === 'historyUndo' ? undo() : redo();
+  }
 });
 box.addEventListener('keydown', e => {
   const ta = e.target; if (!ta.classList.contains('tx') || e.isComposing) return;
@@ -1469,9 +1524,11 @@ function showHistoryEntry(e) {
 function restore(e) {
   flush();
   if (S.selMode) exitSelection(false);
+  UNDO.push(snapState()); REDO.length = 0;
   S.lines = clone(e.lines);
   if (!S.lines.length) S.lines = [L('')];
   render(); fitAll(); saveNow();
+  lastSnap = snapState();
   commitHistory('Restored ' + fmt(e.date));
   closeHistory();
   toast('Version restored');
@@ -1501,6 +1558,7 @@ $('#importfile').addEventListener('change', e => {
     if (!d || !Array.isArray(d.lines)) throw new Error('bad');
     flush();
     S.lines = d.lines.length ? d.lines : [L('')];
+    setTimeout(undoReset, 0);
     if (Array.isArray(d.history)) { S.history = d.history; write(HKEY, S.history); }
     render(); fitAll(); saveNow(); commitHistory('Imported backup');
     closeHistory(); toast('Backup imported');
@@ -1551,6 +1609,7 @@ function loadStash(id) {
   render();
   for (const row of rows.values()) row._needsFit = true;
   fitAll();
+  undoReset();
 }
 async function switchSpace(targetId) {
   if (targetId === currentSpaceId()) return;
@@ -1702,6 +1761,7 @@ window.DumpDebug = { merge3 };
 
 function applyLines(next, label) {
   if (same(next, S.lines)) return;
+  setTimeout(undoReset, 0);
   S.lines = next.length ? clone(next) : [L('')];
   render();
   for (const row of rows.values()) row._needsFit = true;
@@ -1959,6 +2019,7 @@ function settingsHTML() {
     h += '<p class="note" style="font-size:14px;color:var(--fg)">These notes are only on this device. To sync, tap the cloud and choose <b>+ Add passphrase</b>.</p>';
   }
   return h + '<details class="help"><summary>Keyboard shortcuts (laptop)</summary><div class="kbd-list">' +
+    '<kbd>⌘/Ctrl Z</kbd> undo · <kbd>⇧⌘Z / Ctrl Y</kbd> redo<br>' +
     '<kbd>⌘/Ctrl B</kbd> bold · <kbd>⌘/Ctrl ⇧ ↑/↓</kbd> move line · <kbd>⌘/Ctrl ⇧ L</kbd> select line<br>' +
     '<kbd>⌘/Ctrl Enter</kbd> tick / untick · <kbd>⌘/Ctrl ⇧ -</kbd> line break · <kbd>⌘/Ctrl ⇧ H</kbd> history<br>' +
     'Select mode: <kbd>← →</kbd> move · <kbd>⇧ ← →</kbd> select · <kbd>↑ ↓</kbd> lines · <kbd>⌘/Ctrl C</kbd> copy · <kbd>⌫</kbd> delete · <kbd>⌘/Ctrl A</kbd> all · <kbd>Esc</kbd> done<br>' +
@@ -2257,6 +2318,8 @@ document.addEventListener('keydown', e => {
     if (inText) return blurAll();
     return;
   }
+  if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.stopPropagation(); flush(); e.shiftKey ? redo() : undo(); return; }
+  if (e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'y') { e.preventDefault(); e.stopPropagation(); flush(); redo(); return; }
   if (mod && !e.shiftKey && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleBold(); return; }
   if (mod && e.shiftKey && e.key.toLowerCase() === 'h') { e.preventDefault(); openHistory(); return; }
   if (mod && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
@@ -2316,6 +2379,7 @@ window.addEventListener('resize', () => { layoutVV(); if (innerWidth !== lastW) 
 render();
 fitAll();
 layoutVV();
+lastSnap = snapState();
 if (!S.history.length) commitHistory('Created');
 if (!saved) saveNow();
 if (SY) upsertSpace(SY);   // devices set up before spaces existed join the list

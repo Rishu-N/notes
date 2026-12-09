@@ -47,6 +47,8 @@ Other docs: [DEPLOY.md](DEPLOY.md) (step-by-step deployment), [CLAUDE.md](CLAUDE
 
   | Shortcut | Action |
   |---|---|
+  | ⌘/Ctrl Z | undo (whole page) |
+  | ⇧⌘Z / Ctrl Y | redo |
   | ⌘/Ctrl B | bold |
   | ⌘/Ctrl ⇧ ↑ / ↓ | move line |
   | ⌘/Ctrl Enter | tick / untick |

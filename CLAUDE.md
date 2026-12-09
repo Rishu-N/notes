@@ -52,7 +52,8 @@ JS sections are marked `/* ================= Name ================= */`, in orde
 4. **Model:** `L()` line factory, `continuation`, `exportLine`, `plainText`, `starter`, `read`/`write` (localStorage), and the state object `S`.
 5. **Lookup:** `idx`, `line`, `targets()`. `targets()` reads `document.activeElement` first.
 6. **Rendering:** `makeRow`, `updateRow` (cached by key), `renderLines` (keyed reconcile; never moves the focused row needlessly), `fit` (auto-height), Chrome/`renderChrome`, the `TILES` array (the 20 select-menu actions).
-7. **Saving + history:** `changed()` (render → save after 300 ms → history after 0.7/2.5 s → `scheduleSync` 0.5 s structural / 1.2 s typing), `commitHistory`, `flush`.
+7. **Undo/redo** (`UNDO`/`REDO` snapshot stacks, `noteUndo` called from `changed()`): typing groups until a 1.2 s pause or a line change, and structural edits are one step each. `undoReset()` runs whenever lines are replaced from outside (remote sync, switching space, import, another tab), so undo never reverts another device's edit. `beforeinput` historyUndo/historyRedo (Edit menu, iPhone shake) is routed here too.
+7b. **Saving + history:** `changed()` (render → save after 300 ms → history after 0.7/2.5 s → `scheduleSync` 0.5 s structural / 1.2 s typing), `commitHistory`, `flush`.
 8. **Focus helpers:** `focusLine`, `ensureVisible`.
 9. **Typing:**
    - `split` (Return), `pasteMulti`, `backspaceAtStart`.
