@@ -20,6 +20,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { handleMcp } from './mcp.js';
+import { pbkdf2Sha256 } from './pbkdf2.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -65,9 +66,15 @@ export class NoteBox extends DurableObject {
    *  the free plan only 10 ms. Nothing is stored. */
   async derive(pass) {
     const enc = new TextEncoder();
-    const material = await crypto.subtle.importKey('raw', enc.encode(String(pass).normalize('NFKC')), 'PBKDF2', false, ['deriveBits']);
-    const bits = new Uint8Array(await crypto.subtle.deriveBits(
-      { name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('dump-sync-v1'), iterations: 310000 }, material, 512));
+    const pw = enc.encode(String(pass).normalize('NFKC')), salt = enc.encode('dump-sync-v1');
+    let bits;
+    try {
+      const material = await crypto.subtle.importKey('raw', pw, 'PBKDF2', false, ['deriveBits']);
+      bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 310000 }, material, 512));
+    } catch {
+      // Cloudflare's WebCrypto caps PBKDF2 at 100,000 iterations; compute the identical result in JS (~0.5 s).
+      bits = pbkdf2Sha256(pw, salt, 310000, 64);
+    }
     return { key: [...bits.slice(0, 32)], id: [...bits.slice(32)].map(b => b.toString(16).padStart(2, '0')).join('') };
   }
 

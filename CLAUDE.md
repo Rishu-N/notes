@@ -34,7 +34,7 @@ Dump is a one-page "dump everything" notes app for iPhone and laptop: thoughts, 
 7. **Don't remove the KV binding `DUMP`** while old data may still need migrating. `NoteBox.read()` copies KV data in on first read.
 8. **Merging must never drop typed text.** If both devices edited a line differently, keep both. See `merge3`. Version numbers alone aren't trusted: `syncNow` also compares content, which is the self-heal.
 10. **Spaces:** each passphrase is a space. `dump.spaces.v1` lists them, with the full sync config plus `name` and `pass` (the passphrase is stored on the device so the user can see and copy it). The open space's notes live in `dump.note.v1`/`dump.history.v1`; the others wait in `dump.stash.<id>` (`'local'` = "This device only"). Switching must never wait on the network. `syncInactive` uploads stashed edits on startup, on `online` and right after switching away.
-11. **Don't derive keys from a passphrase on the Worker.** PBKDF2 at 310k iterations blows the free plan's 10 ms CPU limit. That's why the connector link carries the derived key, not the passphrase.
+11. **Don't derive keys from a passphrase on the Worker.** PBKDF2 at 310k iterations blows the free plan's 10 ms CPU limit, so derivation runs in a Durable Object (`NoteBox.derive`). Cloudflare's WebCrypto also **refuses PBKDF2 above 100,000 iterations**; `derive` falls back to `sync-worker/pbkdf2.js` (pure-JS PBKDF2-HMAC-SHA256, about 0.5 s, verified against Node). Local `wrangler dev` doesn't enforce that cap, so test against production too.
 9. **Rev semantics:** 0 means empty, and each accepted PUT increments by exactly 1. A stale `baseRev` gets 409 with the current `{rev, data}`.
 
 ## Where things are in `web/index.html`

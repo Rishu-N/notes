@@ -325,6 +325,7 @@ npx wrangler@4 deploy --dry-run         # validate wrangler.jsonc without deploy
 
 ### Adding notes and the passphrase vault
 - **`add_note`** adds lines to the notes for a passphrase. You give it the passphrase each time, and the skill tells Claude to ask you for it first. Lines go at the end, or at the end of a section, as plain text, dots, tick boxes or numbers. Open devices update live.
+- **Vault pairing link:** opening `https://<app>/#vault=<secret key>` saves the key on that device and uploads its passphrases. The key after `#` never reaches the server and is removed from the address bar straight away.
 - **`list_passphrases`** is privileged. Given your vault **secret key** (`dvk1_…`), it lists every passphrase you've used.
   - Set it up in **Manage passphrases → Passphrase vault** on each device.
   - Each device then saves its passphrases, encrypted with the key.

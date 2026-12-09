@@ -91,7 +91,9 @@ async function addNote(env, spaces, args) {
 
   // Slow on purpose (PBKDF2), so it runs inside a Durable Object; see NoteBox.derive.
   const kdf = env.NOTES.get(env.NOTES.idFromName('kdf-' + Math.floor(Math.random() * 4)));
-  const d = await kdf.derive(pass);
+  let d;
+  try { d = await kdf.derive(pass); }
+  catch { throw new Error('The server could not check the passphrase right now. Nothing was written; please try again.'); }
   const rawKey = new Uint8Array(d.key);
   const known = spaces.find(s => s.id === d.id);
   const name = known ? known.name : 'the notes for that passphrase';
@@ -122,10 +124,11 @@ async function addNote(env, spaces, args) {
     }
     let n = 1;
     for (let j = at - 1; j >= 0 && lines[j].kind !== 'divider'; j--) if (lines[j].kind === 'number') { n = (lines[j].n || 0) + 1; break; }
-    const added = text.split('\n').map(t => t.trimEnd()).filter(t => t.trim()).map(t => ({
-      id: crypto.randomUUID(), text: t, kind, shape: 'circle', mark: 'fill', checked: false,
-      n: kind === 'number' ? n++ : 1, bold: false, color: 'ink',
-    }));
+    const isRule = t => /^\s*[─━—–\-_=]{3,}\s*$/.test(t);       // "────" or "---" → a line break
+    const added = text.split('\n').map(t => t.trimEnd()).filter(t => t.trim()).map(t => isRule(t)
+      ? { id: crypto.randomUUID(), text: '', kind: 'divider', shape: 'circle', mark: 'fill', checked: false, n: 1, bold: false, color: 'ink' }
+      : { id: crypto.randomUUID(), text: t, kind, shape: 'circle', mark: 'fill', checked: false,
+          n: kind === 'number' ? n++ : 1, bold: false, color: 'ink' });
     lines.splice(at, 0, ...added);
 
     const res = await stub.write('note:' + d.id, note.rev, await encryptDoc(rawKey, { lines, modified: Date.now() }));
@@ -246,7 +249,7 @@ const TOOLS = [{
     type: 'object',
     properties: {
       passphrase: { type: 'string', description: 'Passphrase of the notes to add to, exactly as the user typed it.' },
-      text: { type: 'string', description: 'What to add. Each line becomes one note line.' },
+      text: { type: 'string', description: 'What to add. Each line becomes one note line; a line of only dashes ("---" or "────") becomes a line break.' },
       kind: { type: 'string', enum: ['plain', 'bullet', 'check', 'number'], description: 'Point style for the new lines: plain text, • dot, ☐ tick box, or numbered. Default plain.' },
       section: { type: 'string', description: 'Optional: add at the end of the section containing this text (e.g. "Shopping"). Default: end of the notes.' },
     },

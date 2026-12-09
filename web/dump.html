@@ -2321,6 +2321,18 @@ if (!saved) saveNow();
 if (SY) upsertSpace(SY);   // devices set up before spaces existed join the list
 setTimeout(syncAllInactive, 3000);
 setTimeout(() => syncVault(), 4000);
+// One-step vault pairing: opening …/#vault=dvk1_… saves the key on this device and uploads this
+// device's passphrases. The part after # never leaves the browser; it's removed from the address at once.
+(async () => {
+  const m = location.hash.match(/^#vault=(dvk1_[A-Za-z0-9_-]+)$/);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!(await vaultSecrets(m[1]))) { toast('That vault link isn’t valid'); return; }
+  VAULT = { secret: m[1], count: 0 }; write(VKEY, VAULT);
+  toast('Vault key saved on this device');
+  await syncVault();
+  if (VAULT && !VAULT.err) toast(`Vault: ${VAULT.count || 0} passphrase${VAULT.count === 1 ? '' : 's'} saved`);
+})();
 if (SY) {
   setSync(navigator.onLine ? 'busy' : 'offline');
   syncNow();
