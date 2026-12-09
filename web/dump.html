@@ -397,6 +397,11 @@ body.sm-open #spacemenu { opacity: 1; transform: none; pointer-events: auto; }
 .sm-status { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 900; }
 .sm-status.ok { color: #fff; background: #2fb457; }
 .sm-status.pending { color: #3a2a00; background: #f5c518; }
+.cc-label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 4px 6px; }
+.seg { display: flex; background: var(--tile); border-radius: 12px; padding: 3px; margin-bottom: 8px; }
+.seg button { flex: 1; height: 32px; border-radius: 9px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.seg button.on { background: var(--glass-strong); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+.cmdbox { width: 100%; border: 0; outline: 0; resize: none; border-radius: 14px; padding: 10px 12px; background: var(--tile); color: var(--fg); font: 12px/1.45 ui-monospace, Menlo, monospace; word-break: break-all; }
 .mg-card { background: var(--tile); border-radius: 18px; padding: 12px; margin-bottom: 10px; }
 .mg-head { display: flex; align-items: center; gap: 8px; }
 .mg-name { flex: 1; min-width: 0; height: 36px; border: 0; outline: 0; border-radius: 10px; padding: 0 8px; background: transparent; color: var(--fg); font: 600 16px -apple-system, system-ui; }
@@ -1527,6 +1532,7 @@ function upsertSpace(cfg) {
   const entry = Object.assign({}, prev, cfg, { name: cfg.name || prev.name || defaultSpaceName(list) });
   if (i >= 0) list[i] = entry; else list.push(entry);
   write(SPKEY, list);
+  if (typeof scheduleVault === 'function' && entry.pass) scheduleVault();
 }
 function defaultSpaceName(list) { return list.length ? 'Notes ' + (list.length + 1) : 'My notes'; }
 const currentSpaceId = () => SY ? SY.id : 'local';
@@ -1940,8 +1946,14 @@ function settingsHTML() {
       '<p class="note">Changes upload about a second after you stop typing, and other open devices get them instantly. Offline edits upload when you’re back online.</p>' +
       '<details class="help" id="claudebox"><summary>Connect to Claude</summary>' +
       '<p class="note" style="color:var(--fg);font-size:13px">Add this link to Claude as a custom connector (claude.ai → Settings → Connectors → Add custom connector). It includes every passphrase saved on this device, so you can ask “what’s on my Work list?”. After adding a passphrase, copy the link again and update the connector.</p>' +
+      '<span class="cc-label">1 · Claude app or claude.ai: connector link</span>' +
       `<div class="field"><input id="mcpurl" type="text" readonly value="${esc(mcpLink())}"></div>` +
       '<div class="sbtns"><button class="primary" id="mcpcopy">Copy connector link</button></div>' +
+      '<span class="cc-label">2 · Claude Code: terminal command</span>' +
+      `<div class="seg" role="tablist"><button id="osmac" class="${ccOS() === 'mac' ? 'on' : ''}">Mac</button><button id="oswin" class="${ccOS() === 'win' ? 'on' : ''}">Windows</button></div>` +
+      `<textarea id="mcpcmd" class="cmdbox" readonly rows="4">${esc(mcpCommand())}</textarea>` +
+      `<div class="sbtns"><button class="primary" id="cmdcopy">Copy command</button></div>` +
+      `<p class="note">${ccOS() === 'mac' ? 'Paste into Terminal and press Return.' : 'Paste into PowerShell and press Enter.'} It replaces any older Dump connector. Then start a new Claude Code session and type /dump-notes.</p>` +
       '<p class="note">This link can read your notes, so keep it private. When Claude uses it, the server unlocks your notes just for that request and stores nothing.</p></details>';
   } else {
     h += '<p class="note" style="font-size:14px;color:var(--fg)">These notes are only on this device. To sync, tap the cloud and choose <b>+ Add passphrase</b>.</p>';
@@ -1975,7 +1987,7 @@ function addHTML(msg) {
 function manageHTML(msg) {
   const list = spaces();
   let h = msg ? `<p class="note" style="color:var(--danger);font-size:13px">${esc(msg)}</p>` : '';
-  if (!list.length) return h + '<p class="note" style="font-size:14px;color:var(--fg)">No passphrases yet. Tap the cloud and choose <b>+ Add passphrase</b>.</p>';
+  if (!list.length) return h + '<p class="note" style="font-size:14px;color:var(--fg)">No passphrases yet. Tap the cloud and choose <b>+ Add passphrase</b>.</p>' + vaultHTML();
   for (const sp of list) {
     const open = SY && sp.id === SY.id;
     const st = spaceStatus(sp);
@@ -1991,11 +2003,19 @@ function manageHTML(msg) {
       (open ? '' : `<button data-open="${sp.id}">Open</button>`) +
       `<button class="danger" data-del="${sp.id}">${confirmDel.has(sp.id) ? 'Tap again to delete' : 'Delete from this device'}</button></div></div>`;
   }
-  h += '<div class="sbtns" style="margin-top:6px"><button class="primary" id="mgsync">Sync all now</button></div>' +
+  h += vaultHTML() + '<div class="sbtns" style="margin-top:6px"><button class="primary" id="mgsync">Sync all now</button></div>' +
     '<p class="note">Deleting only removes a passphrase from this device. Its synced notes stay on the server, and you can add it again any time. If you delete the open one, its notes stay here as “This device only”. Sharing a passphrase lets that person read and edit those notes.</p>';
   return h;
 }
 
+// Connect to Claude: terminal command for Claude Code, per OS (remembered on this device).
+function ccOS() { const v = read('dump.ccos'); return v === 'mac' || v === 'win' ? v : (/Win/i.test(navigator.platform || navigator.userAgent) ? 'win' : 'mac'); }
+function mcpCommand() {
+  const link = mcpLink();
+  return ccOS() === 'win'
+    ? `claude mcp remove dump -s user 2>$null; claude mcp add --transport http dump --scope user "${link}"`
+    : `claude mcp remove dump -s user 2>/dev/null; claude mcp add --transport http dump --scope user '${link}'`;
+}
 function renderSyncSheet(msg) {
   $('#synctitle').textContent = sheetMode === 'add' ? 'Add passphrase' : sheetMode === 'manage' ? 'Manage passphrases' : 'Sync settings';
   $('#syncbody').innerHTML = sheetMode === 'add' ? addHTML(msg) : sheetMode === 'manage' ? manageHTML(msg) : settingsHTML();
@@ -2050,7 +2070,7 @@ $('#syncdlg').addEventListener('click', e => { if (e.target.id === 'syncdlg') cl
 function renameSpace(id, name) {
   name = (name || '').trim().slice(0, 40); if (!name) return;
   const list = spaces(); const sp = list.find(x => x.id === id); if (!sp || sp.name === name) return;
-  sp.name = name; write(SPKEY, list);
+  sp.name = name; write(SPKEY, list); scheduleVault();
   if (SY && SY.id === id) { SY.name = name; write(SKEY, SY); }
   toast('Renamed to ' + name);
 }
@@ -2062,13 +2082,15 @@ $('#syncbody').addEventListener('click', async e => {
   // Sync settings
   if (id === 'snow') syncNow();
   if (id === 'mcpcopy') copyText(mcpLink());
+  if (id === 'cmdcopy') copyText(mcpCommand());
+  if (id === 'osmac' || id === 'oswin') { write('dump.ccos', id === 'osmac' ? 'mac' : 'win'); renderSyncSheet(); const b = $('#claudebox'); if (b) b.open = true; }
   // Manage
   if (d.eye) { const f = $(`[data-passfield="${d.eye}"]`); const show = f.type === 'password'; f.type = show ? 'text' : 'password'; t.textContent = show ? 'Hide' : 'Show'; }
   if (d.copypass) { const sp = spaces().find(x => x.id === d.copypass); if (sp && sp.pass) copyText(sp.pass); }
   if (d.savepass) {
     const v = $(`[data-saveinput="${d.savepass}"]`).value;
     if (v && (await deriveSecrets(v)).id === d.savepass) {
-      const list = spaces(); const sp = list.find(x => x.id === d.savepass); sp.pass = v; write(SPKEY, list);
+      const list = spaces(); const sp = list.find(x => x.id === d.savepass); sp.pass = v; write(SPKEY, list); scheduleVault();
       if (SY && SY.id === d.savepass) { SY.pass = v; write(SKEY, SY); }
       renderSyncSheet(); toast('Passphrase saved');
     } else toast('That isn’t this passphrase');
@@ -2080,7 +2102,7 @@ $('#syncbody').addEventListener('click', async e => {
     if (SY && SY.id === d.del) disconnectSync(); else forgetSpace(d.del);
     renderSyncSheet(); toast('Deleted from this device');
   }
-  if (id === 'mgsync') { if (SY) syncNow(); syncAllInactive(); toast('Syncing all passphrases'); setTimeout(() => sheetMode === 'manage' && renderSyncSheet(), 2500); }
+  if (id === 'mgsync') { if (SY) syncNow(); syncAllInactive(); syncVault(); toast('Syncing all passphrases'); setTimeout(() => sheetMode === 'manage' && renderSyncSheet(), 2500); }
   // Add
   if (id === 'saddcancel') closeSync();
   if (id === 'pmerge' || id === 'pcloud') { resolvePending(id === 'pmerge' ? 'merge' : 'cloud'); closeSync(); toast('Passphrase added'); }
@@ -2117,9 +2139,96 @@ $('#syncbody').addEventListener('click', async e => {
     }
   }
 });
+/* ---------- Passphrase vault: an encrypted list of every passphrase ever used ---------- */
+// Secret key "dvk1_" + base64url(32 random bytes), entered once per device (Manage passphrases).
+// Stored as its own sync space: id = hex(SHA-256("dump-vault-id:" || secret)),
+// key = HKDF-SHA256(secret, salt "dump-vault-v1", info "key"). Must match sync-worker/mcp.js.
+const VKEY = 'dump.vault.v1';
+let VAULT = read(VKEY);                 // { secret, count, last, err }
+let vaultView = null, vaultT = null, vaultBusy = false;
+function b64urlBytes(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return unb64(s); }
+async function vaultSecrets(secretStr) {
+  const raw = String(secretStr || '').trim();
+  if (!raw.startsWith('dvk1_')) return null;
+  let secret; try { secret = b64urlBytes(raw.slice(5)); } catch { return null; }
+  if (secret.length !== 32) return null;
+  const prefix = new TextEncoder().encode('dump-vault-id:');
+  const buf = new Uint8Array(prefix.length + 32); buf.set(prefix); buf.set(secret, prefix.length);
+  const id = [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const ikm = await crypto.subtle.importKey('raw', secret, 'HKDF', false, ['deriveBits']);
+  const keyBits = await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode('dump-vault-v1'), info: new TextEncoder().encode('key') }, ikm, 256);
+  return { id, key: await crypto.subtle.importKey('raw', keyBits, 'AES-GCM', false, ['encrypt', 'decrypt']) };
+}
+const vaultUrl = () => (SY && SY.url) || (spaces()[0] && spaces()[0].url) || (builtInSync ? ownOrigin() : '');
+async function vaultRead(v, cfg) {
+  const g = await api('GET', null, cfg);
+  if (g.status === 404) return { rev: 0, list: [] };
+  if (g.status !== 200) throw new Error('Server error ' + g.status);
+  const doc = await unsealWith(v.key, g.data.data);
+  return { rev: g.data.rev, list: Array.isArray(doc.passphrases) ? doc.passphrases : [] };
+}
+/** Add any passphrase this device knows to the vault. Never removes anything. */
+async function syncVault() {
+  if (!VAULT || !VAULT.secret || vaultBusy || !navigator.onLine || !cryptoOK() || !vaultUrl()) return;
+  vaultBusy = true;
+  try {
+    const v = await vaultSecrets(VAULT.secret); if (!v) throw new Error('Invalid secret key');
+    const cfg = { url: vaultUrl(), id: v.id };
+    const today = new Date().toISOString().slice(0, 10);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const cur = await vaultRead(v, cfg);
+      const list = cur.list.map(x => Object.assign({}, x));
+      let changed = false;
+      for (const sp of spaces()) {
+        if (!sp.pass) continue;
+        const e = list.find(x => x.id === sp.id);
+        if (!e) { list.push({ id: sp.id, name: sp.name, pass: sp.pass, url: sp.url, added: Date.now(), seen: Date.now() }); changed = true; }
+        else {
+          if (e.name !== sp.name) { e.name = sp.name; changed = true; }
+          if (!e.seen || new Date(e.seen).toISOString().slice(0, 10) !== today) { e.seen = Date.now(); changed = true; }
+        }
+      }
+      if (!changed) { VAULT.count = list.length; break; }
+      const p = await api('PUT', { baseRev: cur.rev, data: await sealWith(v.key, { passphrases: list, modified: Date.now() }) }, cfg);
+      if (p.status === 200) { VAULT.count = list.length; break; }
+      if (p.status !== 409) throw new Error('Server error ' + p.status);
+    }
+    VAULT.last = Date.now(); VAULT.err = null;
+  } catch (e) { if (VAULT) VAULT.err = e.message || String(e); }
+  finally { vaultBusy = false; if (VAULT) write(VKEY, VAULT); if (sheetMode === 'manage' && $('#syncdlg').classList.contains('show')) renderSyncSheet(); }
+}
+const scheduleVault = () => { clearTimeout(vaultT); vaultT = setTimeout(syncVault, 1500); };
+function vaultHTML() {
+  let h = '<div class="mg-card"><div class="mg-head"><span class="sm-status ' + (VAULT && VAULT.secret && !VAULT.err ? 'ok">✓' : 'pending">✕') + '</span><b style="flex:1">Passphrase vault</b></div>';
+  if (!VAULT || !VAULT.secret) {
+    return h + '<small class="mg-sub">Keeps an encrypted copy of every passphrase you use, so you never lose one. Enter your secret key (it starts with dvk1_) on each device. Claude can list them all when you give it the key.</small>' +
+      '<div class="passline"><input id="vkey" type="password" autocomplete="off" placeholder="dvk1_…"><button class="primary" id="vsave">Save key</button></div></div>';
+  }
+  h += `<small class="mg-sub">${VAULT.err ? 'Problem: ' + esc(VAULT.err) : `${VAULT.count || 0} passphrase${VAULT.count === 1 ? '' : 's'} saved` + (VAULT.last ? ' · updated ' + esc(fmt(VAULT.last)) : '')}</small>`;
+  if (vaultView) {
+    h += vaultView.length ? vaultView.map((x, i) => `<div class="passline"><input type="text" readonly value="${esc((x.name || 'Notes') + ': ' + x.pass)}"><button class="primary" data-vcopy="${i}">Copy</button></div>`).join('') : '<small class="mg-sub">The vault is empty.</small>';
+  }
+  return h + `<div class="mg-actions"><button id="vshow">${vaultView ? 'Hide passphrases' : 'Show all passphrases'}</button><button class="danger" id="vforget">Remove key from this device</button></div></div>`;
+}
+$('#syncbody').addEventListener('click', async e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.id === 'vsave') {
+    const k = $('#vkey').value.trim();
+    if (!(await vaultSecrets(k))) { toast('That isn’t a valid secret key'); return; }
+    VAULT = { secret: k, count: 0 }; write(VKEY, VAULT); toast('Vault key saved'); renderSyncSheet(); syncVault();
+  }
+  if (t.id === 'vforget') { VAULT = null; vaultView = null; try { localStorage.removeItem(VKEY); } catch {} renderSyncSheet(); toast('Vault key removed from this device'); }
+  if (t.id === 'vshow') {
+    if (vaultView) { vaultView = null; return renderSyncSheet(); }
+    try { const v = await vaultSecrets(VAULT.secret); vaultView = (await vaultRead(v, { url: vaultUrl(), id: v.id })).list; }
+    catch (err) { toast('Could not open the vault'); }
+    renderSyncSheet();
+  }
+  if (t.dataset.vcopy && vaultView) copyText(vaultView[+t.dataset.vcopy].pass);
+});
 $('#syncbody').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'spass') $('#sgo').click(); });
 
-window.addEventListener('online', () => { syncNow(); wsRetry = 0; liveConnect(); syncAllInactive(); });
+window.addEventListener('online', () => { syncNow(); wsRetry = 0; liveConnect(); syncAllInactive(); syncVault(); });
 window.addEventListener('offline', () => { if (SY) setSync('offline'); });
 document.addEventListener('visibilitychange', () => {
   if (!SY) return;
@@ -2211,6 +2320,7 @@ if (!S.history.length) commitHistory('Created');
 if (!saved) saveNow();
 if (SY) upsertSpace(SY);   // devices set up before spaces existed join the list
 setTimeout(syncAllInactive, 3000);
+setTimeout(() => syncVault(), 4000);
 if (SY) {
   setSync(navigator.onLine ? 'busy' : 'offline');
   syncNow();

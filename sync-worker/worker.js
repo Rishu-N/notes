@@ -60,6 +60,17 @@ export class NoteBox extends DurableObject {
     try { ws.close(code, 'closing'); } catch {}
   }
 
+  /** Passphrase → { id, key } exactly like the app (PBKDF2-SHA256, 310k, salt "dump-sync-v1").
+   *  Runs here, not in the Worker: Durable Objects get up to 30 s of CPU per request, Workers on
+   *  the free plan only 10 ms. Nothing is stored. */
+  async derive(pass) {
+    const enc = new TextEncoder();
+    const material = await crypto.subtle.importKey('raw', enc.encode(String(pass).normalize('NFKC')), 'PBKDF2', false, ['deriveBits']);
+    const bits = new Uint8Array(await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('dump-sync-v1'), iterations: 310000 }, material, 512));
+    return { key: [...bits.slice(0, 32)], id: [...bits.slice(32)].map(b => b.toString(16).padStart(2, '0')).join('') };
+  }
+
   broadcast(rev) {
     const msg = JSON.stringify({ type: 'changed', rev });
     for (const ws of this.ctx.getWebSockets()) {

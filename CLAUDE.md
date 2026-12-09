@@ -95,7 +95,12 @@ JS sections are marked `/* ================= Name ================= */`, in orde
 ## Claude connector (remote MCP)
 - `sync-worker/mcp.js` serves Streamable HTTP MCP (JSON responses, no sessions) at `/mcp/<link>`, or `/mcp` with `Authorization: Bearer <link>`.
 - **Link format:** `dmp1_<b64url(key32‖id32)>.<b64url(name)>`, joined by `~` for several spaces (at most 20). The open space comes first and is the default.
-- **Tools:** `list_spaces`, `read_notes {space?, section?, query?, include_formatting?}`. Both are read-only. `read_notes` without `space` returns all spaces.
+- **Tools:**
+  - `list_spaces` and `read_notes {space?, section?, query?, include_formatting?}` are read-only. `read_notes` without `space` returns all spaces.
+  - `add_note {passphrase, text, kind?, section?}` derives the key from the passphrase inside a Durable Object (`NoteBox.derive`; the Worker's 10 ms CPU limit is too small, while Durable Objects get 30 s). It appends lines, encrypts them, then writes with `baseRev`, retrying on 409.
+  - `list_passphrases {secret_key}` is privileged. It reads the vault.
+- **Vault:** an encrypted space holding `{passphrases:[{id,name,pass,url,added,seen}]}`. Its id is `hex(SHA-256("dump-vault-id:"‖secret))` and its key is `HKDF(secret, "dump-vault-v1", "key")`, with secret `dvk1_` + base64url(32 bytes). The app keeps it in sync (`syncVault`, union only, never removes). The key lives in `dump.vault.v1` per device. The user's copy is at `~/.dump/vault-secret-key.txt`.
+- **Connect to Claude** shows the link plus a `claude mcp add` command with a Mac/Windows switch (`mcpCommand`).
 - **Sheet modes** (`sheetMode`): `settings` (sync only), `add` (the only add-passphrase flow), `manage`. The cloud opens the dropdown (`renderSpaceMenu`), and `spaceStatus()` drives its ✓/✕ icons.
 - **In the app:** cloud → Sync settings… → Connect to Claude (`mcpLink()`). The link includes every saved space on the same server.
 - **Testing:** with `wrangler dev`, POST JSON-RPC `initialize`, `tools/list`, `tools/call` to the link.

@@ -322,3 +322,11 @@ npx wrangler@4 deploy --dry-run         # validate wrangler.jsonc without deploy
 - **The link carries the decryption keys** (derived from your passphrases) for every space on this device. The Worker decrypts in memory for each call and stores nothing. Anyone with the link can read those notes. To revoke it, move to a new passphrase.
 - **Why not paste the passphrase itself?** Deriving the key takes about 0.1–0.3 s of CPU, and Cloudflare's free plan allows 10 ms per request.
 - **Skill:** `mcp/skill/dump-notes/SKILL.md` adds `/dump-notes` to Claude Code. Copy it to `~/.claude/skills/dump-notes/`.
+
+### Adding notes and the passphrase vault
+- **`add_note`** adds lines to the notes for a passphrase. You give it the passphrase each time, and the skill tells Claude to ask you for it first. Lines go at the end, or at the end of a section, as plain text, dots, tick boxes or numbers. Open devices update live.
+- **`list_passphrases`** is privileged. Given your vault **secret key** (`dvk1_…`), it lists every passphrase you've used.
+  - Set it up in **Manage passphrases → Passphrase vault** on each device.
+  - Each device then saves its passphrases, encrypted with the key.
+  - The list only grows: removing a passphrase from a device doesn't remove it from the vault.
+- **Connect to Claude** also shows a ready-to-paste `claude mcp add …` command, with a Mac / Windows switch.

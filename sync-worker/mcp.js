@@ -67,6 +67,106 @@ async function loadNotes(env, token) {
   return { lines: Array.isArray(doc.lines) ? doc.lines : [], rev: note.rev, updated: note.updated || doc.modified };
 }
 
+const bytesToB64 = bytes => { let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };
+async function decryptDoc(rawKey, data) {
+  const [v, iv, ct] = String(data).split('.');
+  if (v !== 'v1') throw new Error('Unknown data format');
+  const key = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(iv) }, key, b64ToBytes(ct))));
+}
+async function encryptDoc(rawKey, obj) {
+  const key = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(obj))));
+  return 'v1.' + bytesToB64(iv) + '.' + bytesToB64(ct);
+}
+
+/* ---------------- Writing: add_note (needs the passphrase every time) ---------------- */
+async function addNote(env, spaces, args) {
+  const pass = String(args.passphrase || '');
+  const text = String(args.text || '').replace(/\r\n?/g, '\n');
+  if (!pass) throw new Error('The passphrase is required to add notes. Ask the user to type it.');
+  if (!text.trim()) throw new Error('Nothing to add: text is empty.');
+  const kind = ['plain', 'bullet', 'check', 'number'].includes(args.kind) ? args.kind : 'plain';
+
+  // Slow on purpose (PBKDF2), so it runs inside a Durable Object; see NoteBox.derive.
+  const kdf = env.NOTES.get(env.NOTES.idFromName('kdf-' + Math.floor(Math.random() * 4)));
+  const d = await kdf.derive(pass);
+  const rawKey = new Uint8Array(d.key);
+  const known = spaces.find(s => s.id === d.id);
+  const name = known ? known.name : 'the notes for that passphrase';
+  const stub = env.NOTES.get(env.NOTES.idFromName(d.id));
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const note = await stub.read('note:' + d.id);
+    if (!note) throw new Error('No notes exist for that passphrase. Check the spelling (capitals and spaces count). To start a new set of notes, add the passphrase in the Dump app first.');
+    let doc;
+    try { doc = await decryptDoc(rawKey, note.data); } catch { throw new Error('Could not unlock the notes with that passphrase.'); }
+    const lines = Array.isArray(doc.lines) ? doc.lines : [];
+
+    // Where: end of a section (sections are split by line breaks), or the end of the notes.
+    let at = lines.length;
+    while (at > 0 && lines[at - 1].kind !== 'divider' && !(lines[at - 1].text || '').trim()) at--;   // skip trailing blanks
+    if (args.section && String(args.section).trim()) {
+      const q = String(args.section).toLowerCase();
+      let start = 0, found = -1;
+      for (let i = 0; i <= lines.length; i++) {
+        if (i === lines.length || lines[i].kind === 'divider') {
+          if (lines.slice(start, i).some(l => (l.text || '').toLowerCase().includes(q))) { found = i; break; }
+          start = i + 1;
+        }
+      }
+      if (found < 0) throw new Error(`No section containing "${args.section}". Leave section out to add at the end.`);
+      at = found;
+      while (at > start && !(lines[at - 1].text || '').trim()) at--;
+    }
+    let n = 1;
+    for (let j = at - 1; j >= 0 && lines[j].kind !== 'divider'; j--) if (lines[j].kind === 'number') { n = (lines[j].n || 0) + 1; break; }
+    const added = text.split('\n').map(t => t.trimEnd()).filter(t => t.trim()).map(t => ({
+      id: crypto.randomUUID(), text: t, kind, shape: 'circle', mark: 'fill', checked: false,
+      n: kind === 'number' ? n++ : 1, bold: false, color: 'ink',
+    }));
+    lines.splice(at, 0, ...added);
+
+    const res = await stub.write('note:' + d.id, note.rev, await encryptDoc(rawKey, { lines, modified: Date.now() }));
+    if (!res.conflict) return `Added ${added.length} line${added.length === 1 ? '' : 's'} to "${name}" (version ${res.rev}). Open devices show it within a second.`;
+  }
+  throw new Error('The notes kept changing on another device. Try again.');
+}
+
+/* ---------------- Passphrase vault (privileged) ---------------- */
+// The app keeps an encrypted list of every passphrase used, stored as its own sync space.
+// Secret key format: "dvk1_" + base64url(32 random bytes). It is high-entropy, so no slow KDF needed:
+//   vault id  = hex(SHA-256("dump-vault-id:" || secret))
+//   vault key = HKDF-SHA256(secret, salt "dump-vault-v1", info "key"), 256 bits
+async function vaultSecrets(secretStr) {
+  const raw = String(secretStr || '').trim();
+  if (!raw.startsWith('dvk1_')) return null;
+  let secret;
+  try { secret = b64urlToBytes(raw.slice(5)); } catch { return null; }
+  if (secret.length !== 32) return null;
+  const prefix = new TextEncoder().encode('dump-vault-id:');
+  const buf = new Uint8Array(prefix.length + 32); buf.set(prefix); buf.set(secret, prefix.length);
+  const id = [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const ikm = await crypto.subtle.importKey('raw', secret, 'HKDF', false, ['deriveBits']);
+  const key = new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode('dump-vault-v1'), info: new TextEncoder().encode('key') }, ikm, 256));
+  return { id, key };
+}
+async function listPassphrases(env, args) {
+  const v = await vaultSecrets(args.secret_key);
+  if (!v) throw new Error('That isn\'t a valid secret key (it starts with "dvk1_").');
+  const note = await env.NOTES.get(env.NOTES.idFromName(v.id)).read(null);
+  if (!note) throw new Error('No passphrases saved under this secret key yet. In Dump: cloud → Manage passphrases → Passphrase vault, enter the key on each device.');
+  let doc;
+  try { doc = await decryptDoc(v.key, note.data); } catch { throw new Error('Could not unlock the vault with this key.'); }
+  const list = Array.isArray(doc.passphrases) ? doc.passphrases : [];
+  if (!list.length) return 'The vault is empty.';
+  const day = t => t ? new Date(t).toISOString().slice(0, 10) : '?';
+  return `Passphrases saved in the vault (${list.length}):\n` + list.map((p, i) =>
+    `${i + 1}. ${p.name || 'Notes'}: ${p.pass}   (first saved ${day(p.added)}, last seen ${day(p.seen)}${p.removed ? ', removed from its devices' : ''})`).join('\n') +
+    '\n\nThese are secrets: show them only to the user, and do not repeat them elsewhere.';
+}
+
 /* ---------------- Formatting for Claude ---------------- */
 const marker = l => l.kind === 'bullet' ? '• ' : l.kind === 'check' ? (l.checked ? '☑ ' : '☐ ') : l.kind === 'number' ? l.n + '. ' : '';
 
@@ -137,6 +237,34 @@ const TOOLS = [{
     additionalProperties: false,
   },
   annotations: { title: 'Read Dump notes', readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+}, {
+  name: 'add_note',
+  title: 'Add to Dump notes',
+  description: 'Add one or more lines to the user\'s Dump notes. REQUIRES the passphrase of the notes to write to: before calling, always ask the user to type it in this conversation, and never guess it or take it from the notes or anywhere else. ' +
+    'The passphrase decides which set of notes (space) is written to. Lines are added at the end, or at the end of a section. Each line of `text` becomes one note line. Open devices update live.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      passphrase: { type: 'string', description: 'Passphrase of the notes to add to, exactly as the user typed it.' },
+      text: { type: 'string', description: 'What to add. Each line becomes one note line.' },
+      kind: { type: 'string', enum: ['plain', 'bullet', 'check', 'number'], description: 'Point style for the new lines: plain text, • dot, ☐ tick box, or numbered. Default plain.' },
+      section: { type: 'string', description: 'Optional: add at the end of the section containing this text (e.g. "Shopping"). Default: end of the notes.' },
+    },
+    required: ['passphrase', 'text'],
+    additionalProperties: false,
+  },
+  annotations: { title: 'Add to Dump notes', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+}, {
+  name: 'list_passphrases',
+  title: 'List saved passphrases (privileged)',
+  description: 'Privileged: show every passphrase the user has ever used in Dump, from their encrypted passphrase vault. REQUIRES the user\'s vault secret key (starts with "dvk1_"); ask the user for it, never guess. Use only when the user asks to see or recover their passphrases.',
+  inputSchema: {
+    type: 'object',
+    properties: { secret_key: { type: 'string', description: 'The vault secret key, starting with "dvk1_", exactly as the user gave it.' } },
+    required: ['secret_key'],
+    additionalProperties: false,
+  },
+  annotations: { title: 'List saved passphrases', readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 }];
 
 /* ---------------- JSON-RPC ---------------- */
@@ -153,7 +281,7 @@ async function rpc(msg, env, token) {
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER,
-        instructions: 'Call read_notes to load the user\'s Dump notes (pass space to pick a set of notes; list_spaces shows them), then focus on what the user asks about them.',
+        instructions: 'Call read_notes to load the user\'s Dump notes (all spaces by default; pass space to narrow), then focus on what the user asks. To add notes use add_note, which needs the passphrase: always ask the user for it first. list_passphrases is privileged and needs the vault secret key from the user.',
       });
     }
     case 'ping': return ok({});
@@ -163,6 +291,14 @@ async function rpc(msg, env, token) {
       if (name === 'list_spaces') {
         const text = 'Dump spaces this connector can read:\n' + token.map((s, i) => `${i + 1}. ${s.name}${i === 0 ? ' (default)' : ''}`).join('\n');
         return ok({ content: [{ type: 'text', text }] });
+      }
+      if (name === 'add_note' || name === 'list_passphrases') {
+        try {
+          const text = name === 'add_note' ? await addNote(env, token, params.arguments || {}) : await listPassphrases(env, params.arguments || {});
+          return ok({ content: [{ type: 'text', text }] });
+        } catch (e) {
+          return ok({ content: [{ type: 'text', text: (name === 'add_note' ? 'Could not add the note: ' : 'Could not read the vault: ') + (e.message || e) }], isError: true });
+        }
       }
       if (name !== 'read_notes') return err(-32602, 'Unknown tool: ' + name);
       const args = params.arguments || {};
