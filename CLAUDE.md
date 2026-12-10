@@ -64,6 +64,7 @@ JS sections are marked `/* ================= Name ================= */`, in orde
 12. **Selection mode:** enter and exit, gutter toggling with shift-range, `tapStatic` (caret from tap via `caretRangeFromPoint`). Sub-section **Caret / trackpad** has `moveCaret`, the arrow long-press and the pad pointer events.
 13. **Bars wiring**, **Number dialog**, **History sheet** (incl. export/import backup).
 14. **Sync (end-to-end encrypted, works offline):** `deriveSecrets`, `seal`/`unseal`, `api`, `merge3`, `applyLines`, `setSync`, `syncNow`, `probeSync`, `connectSync`, `resolvePending`, the sync sheet UI, and the live-updates WebSocket client (`liveConnect` / `liveRetry` / `liveDisconnect`, defined right after `probeSync`).
+2b. **Appearance** (`applyTheme`, `dump.theme` = light|dark, absent = system): a forced theme rewrites the media condition of every `prefers-color-scheme: dark` rule (dark → always, light → never), so write new dark styles as normal media queries and they'll follow.
 15. **Keyboard shortcuts (laptop)**, **Keyboard-aware positioning (Safari)** (visualViewport → `--kb` / `--vvtop`), **Start**, **Offline** (service worker registration).
 
 ## Testing
@@ -104,6 +105,6 @@ JS sections are marked `/* ================= Name ================= */`, in orde
 - **Vault:** an encrypted space holding `{passphrases:[{id,name,pass,url,added,seen}]}`. Its id is `hex(SHA-256("dump-vault-id:"‖secret))` and its key is `HKDF(secret, "dump-vault-v1", "key")`, with secret `dvk1_` + base64url(32 bytes). The app keeps it in sync (`syncVault`, union only, never removes). The key lives in `dump.vault.v1` per device. The user's copy is at `~/.dump/vault-secret-key.txt`.
 - **Connect to Claude** shows the link plus a `claude mcp add` command with a Mac/Windows switch (`mcpCommand`).
 - **Sheet modes** (`sheetMode`): `settings` (sync only), `add` (the only add-passphrase flow), `manage`. The cloud opens the dropdown (`renderSpaceMenu`), and `spaceStatus()` drives its ✓/✕ icons.
-- **In the app:** cloud → Sync settings… → Connect to Claude (`mcpLink()`). The link includes every saved space on the same server.
+- **In the app:** cloud → Settings… → Connect to Claude (`mcpLink()`). The link includes every saved space on the same server.
 - **Testing:** with `wrangler dev`, POST JSON-RPC `initialize`, `tools/list`, `tools/call` to the link.
 - **Skill:** `mcp/skill/dump-notes/SKILL.md`, which is also installed at `~/.claude/skills/dump-notes`.

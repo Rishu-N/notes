@@ -528,7 +528,7 @@ body.sm-open #spacemenu { opacity: 1; transform: none; pointer-events: auto; }
   <div class="sheet glass">
     <div class="shead">
       <span style="min-width:56px"></span>
-      <h3 id="synctitle">Sync settings</h3>
+      <h3 id="synctitle">Settings</h3>
       <button id="syncdone" class="r">Done</button>
     </div>
     <div id="syncbody" class="sbody"></div>
@@ -573,6 +573,38 @@ function hsb(h, s, v) {
   st.textContent = `:root{${block(false)}}@media (prefers-color-scheme: dark){:root{${block(true)}}}`;
   document.head.appendChild(st);
 })();
+
+/* ================= Appearance: System / Light / Dark ================= */
+// The CSS is written with @media (prefers-color-scheme: dark). A forced theme rewrites just those
+// media conditions (dark → always on, light → never), so every dark rule follows the choice.
+const themePref = () => { try { const v = localStorage.getItem('dump.theme'); return v === 'light' || v === 'dark' ? v : 'system'; } catch { return 'system'; } };
+function applyTheme() {
+  const pref = themePref();
+  for (const sheet of document.styleSheets) {
+    let rules; try { rules = sheet.cssRules; } catch { continue; }
+    for (const r of rules) {
+      if (!(r instanceof CSSMediaRule)) continue;
+      if (r._origMedia === undefined) {
+        if (!/prefers-color-scheme:\s*dark/.test(r.media.mediaText)) continue;
+        r._origMedia = r.media.mediaText;
+      }
+      const o = r._origMedia;
+      r.media.mediaText = pref === 'system' ? o
+        : pref === 'light' ? 'not all'
+        : (o.replace(/\s*and\s*\(prefers-color-scheme:\s*dark\)|\(prefers-color-scheme:\s*dark\)\s*and\s*/g, '').replace(/^\s*\(prefers-color-scheme:\s*dark\)\s*$/, 'all') || 'all');
+    }
+  }
+  const dark = pref === 'dark' || (pref === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.style.colorScheme = pref === 'system' ? '' : pref;
+  for (const m of document.querySelectorAll('meta[name="theme-color"]')) {
+    if (pref === 'system') m.setAttribute('media', m.dataset.media || m.getAttribute('media'));
+    else { if (!m.dataset.media) m.dataset.media = m.getAttribute('media'); m.setAttribute('media', 'all'); m.setAttribute('content', dark ? '#000000' : '#ffffff'); }
+    if (pref === 'system') m.setAttribute('content', /dark/.test(m.getAttribute('media')) ? '#000000' : '#ffffff');
+  }
+}
+function setTheme(v) { try { v === 'system' ? localStorage.removeItem('dump.theme') : localStorage.setItem('dump.theme', v); } catch {} applyTheme(); }
+applyTheme();
+window.addEventListener('storage', e => { if (e.key === 'dump.theme') applyTheme(); });
 
 /* ================= Icons ================= */
 const P = {
@@ -2089,7 +2121,11 @@ const statusIcon = st => st === 'ok'
 
 function settingsHTML() {
   const st = syncLabel();
-  let h = `<div class="sstatus" data-state="${S.syncState}"><span class="dot"></span><span><b>${esc(st.title)}</b><small>${esc(st.sub)}</small></span></div>`;
+  const th = themePref();
+  let h = '<span class="cc-label" style="margin-top:0">Appearance</span>' +
+    `<div class="seg" role="tablist" style="margin-bottom:14px"><button id="th-system" class="${th === 'system' ? 'on' : ''}">System</button><button id="th-light" class="${th === 'light' ? 'on' : ''}">Light</button><button id="th-dark" class="${th === 'dark' ? 'on' : ''}">Dark</button></div>` +
+    '<span class="cc-label">Sync</span>';
+  h += `<div class="sstatus" data-state="${S.syncState}"><span class="dot"></span><span><b>${esc(st.title)}</b><small>${esc(st.sub)}</small></span></div>`;
   if (SY) {
     h += `<p class="note">Open now: <b style="color:var(--fg)">${esc(SY.name || 'Notes')}</b> · ${esc(SY.url.replace(/^https?:\/\//, ''))}</p>` +
       '<div class="sbtns"><button class="primary" id="snow">Sync now</button></div>' +
@@ -2200,7 +2236,7 @@ function downloadNotes(ext) {
 }
 window.DumpDebug = Object.assign(window.DumpDebug || {}, { notesMarkdown, notesPlain });
 function renderSyncSheet(msg) {
-  $('#synctitle').textContent = sheetMode === 'add' ? 'Add passphrase' : sheetMode === 'manage' ? 'Manage passphrases' : 'Sync settings';
+  $('#synctitle').textContent = sheetMode === 'add' ? 'Add passphrase' : sheetMode === 'manage' ? 'Manage passphrases' : 'Settings';
   $('#syncbody').innerHTML = sheetMode === 'add' ? addHTML(msg) : sheetMode === 'manage' ? manageHTML(msg) : settingsHTML();
   if (sheetMode === 'add' && !pending) setTimeout(() => { const n = $('#sname'); if (n && !n.value) n.focus(); }, 50);
 }
@@ -2217,7 +2253,7 @@ const closeSync = () => { addingSpace = false; pending = null; sheetMode = 'sett
 
 function renderSpaceMenu() {
   const cur = currentSpaceId();
-  let h = '<button class="sm-item" id="sm-settings"><span class="sm-lead">' + icon('cloud-ok') + '</span><span class="sm-txt"><b>Sync settings…</b><small>' + esc(syncLabel().title) + '</small></span></button><div class="sm-sep"></div>';
+  let h = '<button class="sm-item" id="sm-settings"><span class="sm-lead">' + icon('cloud-ok') + '</span><span class="sm-txt"><b>Settings…</b><small>' + esc(syncLabel().title) + '</small></span></button><div class="sm-sep"></div>';
   for (const sp of spaces()) {
     const on = sp.id === cur;
     h += `<button class="sm-item${on ? ' on' : ''}" data-sp="${sp.id}"><span class="sm-lead">${on ? '<span class="sm-dot"></span>' : ''}</span>` +
@@ -2265,6 +2301,7 @@ $('#syncbody').addEventListener('click', async e => {
   // Sync settings
   if (id === 'snow') syncNow();
   if (id === 'mcpcopy') copyText(mcpLink());
+  if (id === 'th-system' || id === 'th-light' || id === 'th-dark') { setTheme(id.slice(3)); renderSyncSheet(); }
   if (id === 'dlmd') downloadNotes('md');
   if (id === 'dltxt') downloadNotes('txt');
   if (id === 'cmdcopy') copyText(mcpCommand());

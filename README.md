@@ -309,15 +309,15 @@ npx wrangler@4 deploy --dry-run         # validate wrangler.jsonc without deploy
 ---
 
 ## Spaces (several passphrases)
-- Tap the **cloud** to open a dropdown, from top to bottom: **Sync settings…**, then your passphrases (each with a green ✓ when fully uploaded or a yellow ✕ when it has changes not uploaded yet; tap one to switch instantly), then **+ Add passphrase** (the only place to add one), then **Manage passphrases…** (rename, show or copy, open, delete from this device, sync all).
+- Tap the **cloud** to open a dropdown, from top to bottom: **Settings…**, then your passphrases (each with a green ✓ when fully uploaded or a yellow ✕ when it has changes not uploaded yet; tap one to switch instantly), then **+ Add passphrase** (the only place to add one), then **Manage passphrases…** (rename, show or copy, open, delete from this device, sync all).
 - Each space has its own notes and edit history. **This device only** holds notes that aren't synced.
-- **Manage passphrases… shows each passphrase**, with Show and Copy, so you can share it. Anyone with it can read and edit that space. Sync settings only covers syncing: status, Sync now, Connect to Claude.
+- **Manage passphrases… shows each passphrase**, with Show and Copy, so you can share it. Anyone with it can read and edit that space. Settings covers Appearance (System / Light / Dark), sync status, Sync now, Connect to Claude and downloads.
 - **Offline edits in any space are uploaded**, open or not, when the app starts, when the device comes back online, and right after you switch away.
 
 ## Claude connector
 - A read-only remote MCP server, served by the same Worker at `/mcp/<link>` (`sync-worker/mcp.js`).
 - **To add it to Claude:**
-  1. In Dump, open cloud → **Sync settings…** → **Connect to Claude** → **Copy connector link**.
+  1. In Dump, open cloud → **Settings…** → **Connect to Claude** → **Copy connector link**.
   2. In Claude, go to **Settings → Connectors → Add custom connector** and paste the link.
 - **Tools:**
   - `list_spaces` lists your spaces.
@@ -336,6 +336,6 @@ npx wrangler@4 deploy --dry-run         # validate wrangler.jsonc without deploy
 - **Connect to Claude** also shows a ready-to-paste `claude mcp add …` command, with a Mac / Windows switch.
 
 ### Download
-**Sync settings** has two download buttons for the open notes:
+**Settings** has two download buttons for the open notes:
 - **Download .md**: Markdown, keeping bold, dots, tick boxes, numbers and line breaks.
 - **Download .txt**: just the words, one line each, with a blank line where each line break was.

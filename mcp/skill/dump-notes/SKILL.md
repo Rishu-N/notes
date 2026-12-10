@@ -19,7 +19,7 @@ The user keeps quick notes in Dump, a notes app that syncs across their phone an
 
 ## How to work
 
-1. If the Dump tools aren't available, tell the user to add the connector: in Dump, tap the cloud → Sync settings… →
+1. If the Dump tools aren't available, tell the user to add the connector: in Dump, tap the cloud → Settings… →
    Connect to Claude → Copy connector link, then in Claude: Settings → Connectors → Add custom connector, and paste it.
    Stop there.
 2. Call `read_notes` with no arguments to load every space. Only pass `space` if the user clearly limited it
