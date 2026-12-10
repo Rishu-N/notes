@@ -1096,7 +1096,68 @@ box.addEventListener('keydown', e => {
   const id = ta.parentNode.dataset.id;
   if (e.key === 'Enter') { e.preventDefault(); split(id, ta.selectionStart, ta.selectionEnd); }
   else if (e.key === 'Backspace' && ta.selectionStart === 0 && ta.selectionEnd === 0) { e.preventDefault(); backspaceAtStart(id); }
+  else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) arrowRow(e, ta, id);
 });
+
+/* ---------- ↑ / ↓ between rows ----------
+   Inside a row that wraps over several lines, the arrows move between those lines as usual.
+   On the row's last line, the first ↓ does nothing; a second ↓ within 0.5 s goes to the next row
+   (same for ↑ on the first line). The caret lands as close as possible to the same horizontal spot. */
+let edgePress = null;            // { dir, id, t }
+function measurer(ta) {
+  let m = document.getElementById('caretmirror');
+  if (!m) {
+    m = document.createElement('div'); m.id = 'caretmirror';
+    m.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;';
+    document.body.appendChild(m);
+  }
+  const cs = getComputedStyle(ta);
+  for (const k of ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
+    'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wordSpacing', 'textIndent', 'textTransform', 'tabSize']) m.style[k] = cs[k];
+  m.style.overflowWrap = cs.overflowWrap === 'normal' ? 'break-word' : cs.overflowWrap;
+  m.textContent = ta.value;
+  const node = m.firstChild, len = ta.value.length, base = m.getBoundingClientRect();
+  const r = document.createRange();
+  // Box of character i, relative to the mirror's top-left.
+  const box = i => { r.setStart(node, i); r.setEnd(node, i + 1); const b = r.getClientRects()[0] || r.getBoundingClientRect(); return { left: b.left - base.left, right: b.right - base.left, top: b.top - base.top }; };
+  // Where a caret at offset o sits: start of char o, or the end of the last char.
+  const caretAt = o => {
+    if (!len) return { x: 0, top: 0 };
+    if (o < len && ta.value[o] !== '\n') { const b = box(o); return { x: b.left, top: b.top }; }
+    const b = box(Math.max(0, o - 1)); return { x: b.right, top: b.top };
+  };
+  return { len, caretAt, firstTop: len ? caretAt(0).top : 0, lastTop: len ? caretAt(len).top : 0 };
+}
+function arrowRow(e, ta, id) {
+  if (ta.selectionStart !== ta.selectionEnd) return;               // a selection: let the browser handle it
+  const down = e.key === 'ArrowDown';
+  const m = measurer(ta);
+  const here = m.caretAt(ta.selectionStart);
+  const atEdge = down ? here.top >= m.lastTop - 2 : here.top <= m.firstTop + 2;
+  if (!atEdge) { edgePress = null; return; }                        // still inside a wrapped row: native move
+  e.preventDefault();
+  const now = Date.now();
+  if (!edgePress || edgePress.dir !== e.key || edgePress.id !== id || now - edgePress.t > 500) {
+    edgePress = { dir: e.key, id, t: now };                          // first press at the edge: stay put
+    return;
+  }
+  edgePress = null;
+  const j = nextText(idx(id), down ? 1 : -1);
+  if (j < 0) return;
+  const target = rows.get(S.lines[j].id); if (!target) return;
+  // Same horizontal spot, on the target row's first (↓) or last (↑) line.
+  const x = here.x + ta.getBoundingClientRect().left - target._ta.getBoundingClientRect().left;
+  const tm = measurer(target._ta);
+  const lineTop = down ? tm.firstTop : tm.lastTop;
+  let best = down ? 0 : tm.len, bestD = Infinity;
+  for (let o = 0; o <= tm.len; o++) {
+    const c = tm.caretAt(o);
+    if (Math.abs(c.top - lineTop) > 2) { if (down && c.top > lineTop) break; continue; }
+    const d = Math.abs(c.x - x);
+    if (d < bestD) { bestD = d; best = o; }
+  }
+  focusLine(S.lines[j].id, best);
+}
 box.addEventListener('paste', e => {
   const ta = e.target; if (!ta.classList.contains('tx')) return;
   const text = (e.clipboardData || window.clipboardData).getData('text/plain');
