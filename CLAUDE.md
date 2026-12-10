@@ -58,7 +58,7 @@ JS sections are marked `/* ================= Name ================= */`, in orde
 9. **Typing:**
    - `split` (Return), `pasteMulti`, `backspaceAtStart`.
    - Event delegation on `#lines`: Enter/Backspace on keydown; a newline arriving through `input` is also split.
-   - ↑/↓ (`arrowRow`): uses an off-screen mirror (`measurer`) to find the caret's visual line. Inside a wrapped row the browser moves natively. At the first/last line, the first press is swallowed, and a second within 500 ms (`edgePress`) moves to the next non-divider row at the nearest x.
+   - ↑/↓ (`arrowRow`): uses an off-screen mirror (`measurer`) to find the caret's visual line. Inside a wrapped row the browser moves natively. At the first/last line, the first press is swallowed, and a second within 500 ms (`edgePress`) moves to the adjacent row at the nearest x. If that row is a divider, it's selected (select mode, `selectDivider`), and `dividerArrow` handles the next double ↑/↓ from there.
 10. **Formatting** and **Structure:** colour, bold, kinds, numbers, dividers, insert, move, duplicate, delete.
 11. **Clipboard**, then **Toast**.
 12. **Selection mode:** enter and exit, gutter toggling with shift-range, `tapStatic` (caret from tap via `caretRangeFromPoint`). Sub-section **Caret / trackpad** has `moveCaret`, the arrow long-press and the pad pointer events.

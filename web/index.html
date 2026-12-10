@@ -1130,6 +1130,32 @@ function measurer(ta) {
   };
   return { len, caretAt, firstTop: len ? caretAt(0).top : 0, lastTop: len ? caretAt(len).top : 0 };
 }
+// A line break reached with ↑/↓ is selected as a whole row. Another double ↑/↓ deselects it and
+// moves on (to the next text row, or the next line break, which is selected the same way).
+function selectDivider(did) {
+  if (S.selMode) { S.sel = new Set([did]); S.head = null; S.anchor = null; render(); }
+  else enterSelection([did], false);
+  const r = rows.get(did); if (r) ensureVisible(r);
+}
+function dividerArrow(e) {
+  const only = S.sel.size === 1 ? line([...S.sel][0]) : null;
+  if (!only || only.kind !== 'divider') return false;
+  e.preventDefault();
+  const now = Date.now();
+  if (!edgePress || edgePress.dir !== e.key || edgePress.id !== only.id || now - edgePress.t > 500) {
+    edgePress = { dir: e.key, id: only.id, t: now };
+    return true;
+  }
+  edgePress = null;
+  const down = e.key === 'ArrowDown';
+  const j = idx(only.id) + (down ? 1 : -1);
+  if (j < 0 || j >= S.lines.length) return true;
+  const t = S.lines[j];
+  if (t.kind === 'divider') { selectDivider(t.id); return true; }
+  exitSelection(false);
+  focusLine(t.id, down ? 0 : t.text.length);
+  return true;
+}
 function arrowRow(e, ta, id) {
   if (ta.selectionStart !== ta.selectionEnd) return;               // a selection: let the browser handle it
   const down = e.key === 'ArrowDown';
@@ -1144,8 +1170,9 @@ function arrowRow(e, ta, id) {
     return;
   }
   edgePress = null;
-  const j = nextText(idx(id), down ? 1 : -1);
-  if (j < 0) return;
+  const j = idx(id) + (down ? 1 : -1);
+  if (j < 0 || j >= S.lines.length) return;
+  if (S.lines[j].kind === 'divider') { selectDivider(S.lines[j].id); return; }   // land on a line break: select it
   const target = rows.get(S.lines[j].id); if (!target) return;
   // Same horizontal spot, on the target row's first (↓) or last (↑) line.
   const x = here.x + ta.getBoundingClientRect().left - target._ta.getBoundingClientRect().left;
@@ -2442,6 +2469,7 @@ document.addEventListener('keydown', e => {
   if (!S.selMode || inText) return;
   // Select mode on a laptop
   const k = e.key;
+  if ((k === 'ArrowUp' || k === 'ArrowDown') && !e.shiftKey && !mod && dividerArrow(e)) return;
   if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown') {
     e.preventDefault();
     if (e.shiftKey && !S.anchor) S.anchor = caret();

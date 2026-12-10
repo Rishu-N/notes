@@ -47,7 +47,7 @@ Other docs: [DEPLOY.md](DEPLOY.md) (step-by-step deployment), [CLAUDE.md](CLAUDE
 
   | Shortcut | Action |
   |---|---|
-  | ↑ / ↓ | move between the lines of a wrapped row; at the first/last line, press twice within 0.5 s to change row |
+  | ↑ / ↓ | move between the lines of a wrapped row; at the first/last line, press twice within 0.5 s to change row. Landing on a line break selects it; press twice again to move on |
   | ⌘/Ctrl Z | undo (whole page) |
   | ⇧⌘Z / Ctrl Y | redo |
   | ⌘/Ctrl B | bold |
