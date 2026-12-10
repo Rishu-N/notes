@@ -2018,6 +2018,9 @@ function settingsHTML() {
   } else {
     h += '<p class="note" style="font-size:14px;color:var(--fg)">These notes are only on this device. To sync, tap the cloud and choose <b>+ Add passphrase</b>.</p>';
   }
+  h += '<span class="cc-label">Download these notes</span>' +
+    '<div class="sbtns"><button class="primary" id="dlmd">Download .md</button><button id="dltxt">Download .txt</button></div>' +
+    '<p class="note">.md keeps bold, dots, tick boxes, numbers and line breaks (Markdown). .txt is just the words, one line each.</p>';
   return h + '<details class="help"><summary>Keyboard shortcuts (laptop)</summary><div class="kbd-list">' +
     '<kbd>⌘/Ctrl Z</kbd> undo · <kbd>⇧⌘Z / Ctrl Y</kbd> redo<br>' +
     '<kbd>⌘/Ctrl B</kbd> bold · <kbd>⌘/Ctrl ⇧ ↑/↓</kbd> move line · <kbd>⌘/Ctrl ⇧ L</kbd> select line<br>' +
@@ -2077,6 +2080,35 @@ function mcpCommand() {
     ? `claude mcp remove dump -s user 2>$null; claude mcp add --transport http dump --scope user "${link}"`
     : `claude mcp remove dump -s user 2>/dev/null; claude mcp add --transport http dump --scope user '${link}'`;
 }
+/* ---------- Download as Markdown / plain text ---------- */
+function notesMarkdown(lines) {
+  const out = lines.map(l => {
+    if (l.kind === 'divider') return '\n---\n';
+    const t = l.text.trim() ? (l.bold ? '**' + l.text.trim() + '**' : l.text) : '';
+    switch (l.kind) {
+      case 'bullet': return '- ' + t;
+      case 'check': return (l.checked ? '- [x] ' : '- [ ] ') + t;
+      case 'number': return l.n + '. ' + t;
+      default: return t;
+    }
+  });
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+}
+function notesPlain(lines) {
+  return lines.map(l => l.kind === 'divider' ? '' : l.text).join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+}
+function downloadNotes(ext) {
+  flush();
+  const text = ext === 'md' ? notesMarkdown(S.lines) : notesPlain(S.lines);
+  const name = ((SY && SY.name) || 'notes').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'notes';
+  const url = URL.createObjectURL(new Blob([text], { type: ext === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = `dump-${name}-${new Date().toISOString().slice(0, 10)}.${ext}`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  toast('Downloaded .' + ext);
+}
+window.DumpDebug = Object.assign(window.DumpDebug || {}, { notesMarkdown, notesPlain });
 function renderSyncSheet(msg) {
   $('#synctitle').textContent = sheetMode === 'add' ? 'Add passphrase' : sheetMode === 'manage' ? 'Manage passphrases' : 'Sync settings';
   $('#syncbody').innerHTML = sheetMode === 'add' ? addHTML(msg) : sheetMode === 'manage' ? manageHTML(msg) : settingsHTML();
@@ -2143,6 +2175,8 @@ $('#syncbody').addEventListener('click', async e => {
   // Sync settings
   if (id === 'snow') syncNow();
   if (id === 'mcpcopy') copyText(mcpLink());
+  if (id === 'dlmd') downloadNotes('md');
+  if (id === 'dltxt') downloadNotes('txt');
   if (id === 'cmdcopy') copyText(mcpCommand());
   if (id === 'osmac' || id === 'oswin') { write('dump.ccos', id === 'osmac' ? 'mac' : 'win'); renderSyncSheet(); const b = $('#claudebox'); if (b) b.open = true; }
   // Manage

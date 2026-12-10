@@ -333,3 +333,8 @@ npx wrangler@4 deploy --dry-run         # validate wrangler.jsonc without deploy
   - Each device then saves its passphrases, encrypted with the key.
   - The list only grows: removing a passphrase from a device doesn't remove it from the vault.
 - **Connect to Claude** also shows a ready-to-paste `claude mcp add …` command, with a Mac / Windows switch.
+
+### Download
+**Sync settings** has two download buttons for the open notes:
+- **Download .md**: Markdown, keeping bold, dots, tick boxes, numbers and line breaks.
+- **Download .txt**: just the words, one line each, with a blank line where each line break was.
